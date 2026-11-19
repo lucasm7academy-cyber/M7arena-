@@ -95,7 +95,7 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
         key={row.id ?? `${row.name}-${indiceGlobal}`}
         aria-label={`${posicao}º lugar, ${apelido}${tag ? `#${tag}` : ''}, ${row.score} pontos, nota ${row.grade}`}
         className={`flex items-center gap-2.5 rounded-[3px] px-1.5 py-2 transition-colors ${
-          mine ? 'bg-[#FFB700]/[0.10] ring-1 ring-inset ring-[#FFB700]/30' : 'hover:bg-white/[0.03]'
+          mine ? 'bg-white/[0.06] ring-1 ring-inset ring-white/20' : 'hover:bg-white/[0.03]'
         }`}
       >
         {/* Avatar redondo + selo de posição acima do canto */}
@@ -121,7 +121,7 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
 
         {/* Nick + #tag inline, no padrão da página de times */}
         <span className="min-w-0 flex-1 truncate text-[13px] font-bold leading-tight">
-          <span className={mine ? 'text-[#FFB700]' : 'text-white'}>{apelido}</span>
+          <span className="font-bold text-white">{apelido}</span>
           {tag && <span className="text-white/30">#{tag}</span>}
           {mine && (
             <span className="ml-1.5 border border-[#FFB700]/40 px-1 py-px align-middle text-[8px] font-black uppercase leading-none tracking-[0.16em] text-[#FFB700]">
