@@ -28,6 +28,7 @@ em `api/src/modules`; serviços mantidos aqui não se tornam exclusivos pelo nom
 | [mercado-pago.ts](mercado-pago.ts), [pagamentos.ts](pagamentos.ts), [withdrawals.ts](withdrawals.ts) | Gateway, confirmação/crédito e saque; [Economia](../modules/economy/README.md) documenta transações e contratos. |
 | [notifications.ts](notifications.ts) | Produtor persistente usado por Apostas; [Notificações](../modules/notifications/README.md). |
 | [tierlist.ts](tierlist.ts) | Validação de código sem router ativo; [Tierlist](../../../web/src/features/m7-academy-tierlist/README.md). |
+| [rate-limit.ts](rate-limit.ts) | Limitador em memória (janela deslizante por chave) usado em login, cadastro, reset e proxy Riot. Não é WAF: reinicia no deploy, não é compartilhado entre réplicas e não substitui Cloudflare/Turnstile. |
 
 ## Draft comum
 

@@ -31,6 +31,7 @@ M7arenaSite/
 │   │   │   ├── pagamentos.ts
 │   │   │   ├── password-reset.ts
 │   │   │   ├── profile-shape.ts
+│   │   │   ├── rate-limit.ts
 │   │   │   ├── README.md
 │   │   │   ├── reconciliar-handles.ts
 │   │   │   ├── sala-campeonato-draft.ts
@@ -140,6 +141,7 @@ M7arenaSite/
 │   │   ├── poker-essencia.test.ts
 │   │   ├── poker-rooms.test.ts
 │   │   ├── profile-privacidade.test.ts
+│   │   ├── rate-limit.test.ts
 │   │   ├── reconciliar-handles.test.ts
 │   │   ├── riot-queues.test.ts
 │   │   ├── sala-campeonato-draft.test.ts

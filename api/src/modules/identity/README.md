@@ -16,7 +16,7 @@ responsabilidade de [Perfis](../profiles/README.md), não um provedor de login.
 
 | Método e caminho completo | Comportamento |
 |---|---|
-| `POST /api/auth/login` | Email/senha, bcrypt, criação da sessão; retorna `{ user }` com cargos. |
+| `POST /api/auth/login` | Email/senha, bcrypt, criação da sessão; retorna `{ user }` com cargos. Freio de força bruta (10/5min por IP e por e-mail, `429` + `Retry-After`) e recusa conta banida/excluída (`403`). |
 | `POST /api/auth/register` | Email/senha/displayName obrigatórios; normaliza email, recusa duplicado, cria usuário/carteira/sessão e retorna 201. |
 | `POST /api/auth/logout` | Remove a sessão identificada pelo cookie e limpa o cookie; `{ success: true }`. |
 | `GET /api/auth/me` | Cookie ou Bearer válido; `{ user }`; ausência/expiração retorna 401 `{ user: null }`. |
