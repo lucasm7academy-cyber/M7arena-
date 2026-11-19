@@ -96,7 +96,9 @@ const socketState = new WeakMap<WebSocket, { isAlive: boolean }>();
 // cache uuid → sala_num (o NOTIFY às vezes traz o uuid interno de matches.id).
 const uuidCache = new Map<string, number>();
 
-const wss = new WebSocketServer({ noServer: true });
+// Limite de frame: chat/draft cabem em poucos KB. Sem teto, o padrão do `ws`
+// (100 MiB) é superfície de DoS por memória.
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
 function lerCookie(header: string | undefined, nome: string): string | null {
   if (!header) return null;

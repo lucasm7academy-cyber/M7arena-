@@ -89,6 +89,12 @@ authRouter.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Credenciais inválidas" });
     }
 
+    // Ban e exclusão de conta valem no login: sessão nova não nasce para quem
+    // está banido ou teve a conta apagada (sessões antigas: ver P1-2 do relatório).
+    if (user.deletedAt || user.status === "banida") {
+      return res.status(403).json({ error: "Conta indisponível. Fale com o suporte." });
+    }
+
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) {
       return res.status(401).json({ error: "Credenciais inválidas" });

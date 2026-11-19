@@ -1,6 +1,21 @@
 import { Router } from "express";
+import { consumir, chavePorIp } from "../lib/rate-limit.js";
 
 export const riotRouter = Router();
+
+/**
+ * O proxy consome a cota da chave da Riot (que é compartilhada e paga). Sem
+ * freio, qualquer um derruba a cota do site inteiro. 300/min por IP é folgado
+ * para navegação normal (o /stats é cacheado) e corta script abusivo.
+ */
+const LIMITE_RIOT = { janelaMs: 60 * 1000, max: 300 };
+
+riotRouter.use((req, res, next) => {
+  const r = consumir(`riot:${chavePorIp(req)}`, LIMITE_RIOT);
+  if (r.permitido) return next();
+  res.setHeader("Retry-After", String(r.esperarSegundos));
+  return res.status(429).json({ error: "Muitas consultas à Riot. Aguarde um instante." });
+});
 
 // Cache em memória simples para endpoints da Riot (10 minutos)
 const cache = new Map<string, { data: any; expiresAt: number }>();
