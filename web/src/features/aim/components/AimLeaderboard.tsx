@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../../lib/api';
 import type { ApiAimScore, ApiAimSubmitResult } from '../../../lib/api';
+import { buildProfileIconUrl } from '../../../api/riot';
 import { SEED_LEADERBOARD } from '../domain/engine';
 import { AIM_GRADE_COLORS, AIM_CUT_CARD, AIM_CUT_CARD_IN } from './frames';
 
@@ -99,8 +100,8 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
         {/* Avatar redondo + selo de posição acima do canto */}
         <span className="relative shrink-0">
           <span className="grid h-8 w-8 place-items-center overflow-hidden rounded-full border border-white/10 bg-[#0d0d0f] text-[11px] font-black text-white/50">
-            {row.avatarUrl ? (
-              <img src={row.avatarUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+            {row.iconId ? (
+              <img src={buildProfileIconUrl(row.iconId)} alt="" loading="lazy" className="h-full w-full object-cover" />
             ) : (
               inicial
             )}

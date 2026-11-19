@@ -1,6 +1,7 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { aimScores } from "../../../../db/schema/aim.js";
 import { users } from "../../../../db/schema/identidade.js";
+import { gameAccounts } from "../../../../db/schema/games.js";
 
 /**
  * Ranking geral do treino de mira — autoridade do servidor.
@@ -110,13 +111,16 @@ export function nomeExibicao(nome: string | null | undefined, email: string | nu
 function formaLinha(linha: any) {
   const riotId = typeof linha.riotId === "string" ? linha.riotId.trim() : "";
   const [nickRiot, tagRiot] = riotId.split("#");
+  const icone = linha.iconId === null || linha.iconId === undefined ? null : Number(linha.iconId);
   return {
     id: linha.id,
     name: nomeExibicao(linha.name, linha.email),
     // Riot ID do jogador (Nick#TAG): a lista mostra a tag antes do nick.
     riotNick: riotId ? (nickRiot || null) : null,
     riotTag: riotId && tagRiot ? tagRiot : null,
-    avatarUrl: linha.avatarUrl ?? null,
+    // Ícone de invocador do LoL (metadata.profile_icon_id); a UI monta a URL no
+    // DDragon. Sem conta Riot vinculada, fica null e a linha usa a inicial.
+    iconId: icone !== null && Number.isFinite(icone) ? icone : null,
     mode: linha.mode,
     score: linha.score,
     // O banco guarda percentual inteiro; o contrato do SDK usa número com uma
@@ -163,10 +167,12 @@ async function melhoresPorJogador(tx: any, escopo: AimEscopo, limite?: number) {
       name: users.displayName,
       email: users.email,
       riotId: users.riotId,
-      avatarUrl: users.avatarUrl,
+      // Ícone do LoL vive no metadata da conta do jogo (mesmo campo do Perfil).
+      iconId: sql<number | null>`(${gameAccounts.metadata}->>'profile_icon_id')::int`,
     })
     .from(melhores)
     .innerJoin(users, eq(users.id, melhores.userId))
+    .leftJoin(gameAccounts, and(eq(gameAccounts.userId, melhores.userId), eq(gameAccounts.gameId, "lol")))
     .orderBy(desc(melhores.score), asc(melhores.createdAt), asc(melhores.userId));
 
   return limite ? consulta.limit(limite) : consulta;

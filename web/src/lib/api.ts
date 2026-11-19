@@ -635,7 +635,8 @@ export interface ApiAimScore {
   /** Nick e tag da conta Riot (quando vinculada): a lista mostra a tag antes do nick. */
   riotNick?: string | null;
   riotTag?: string | null;
-  avatarUrl?: string | null;
+  /** Ícone de invocador do LoL (metadata.profile_icon_id). Sem Riot: null. */
+  iconId?: number | null;
   mode: ApiAimMode;
   score: number;
   accuracy: number;
