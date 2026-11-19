@@ -25,9 +25,10 @@ export function AimStart({ compact = false, showTitle = true, onStart, href }: A
         ? 'relative z-10 flex flex-col items-center justify-center text-center sm:min-h-[320px] sm:w-[50%] sm:py-6'
         : 'relative z-10 flex flex-col items-center justify-center text-center pt-5 lg:ml-[8%] lg:min-h-[min(78vh,760px)] lg:w-[42%] lg:max-w-[520px] lg:py-16 xl:ml-[10%]'}>
         {showTitle && <h2 aria-label="Treino de Mira" className="max-w-full not-italic">
-          {/* Logo metálica fornecida pelo proprietário: substitui o título em texto. */}
+          {/* Logo metálica fornecida pelo proprietário: substitui o título em texto.
+              Nome versionado (-v2) para furar o cache de 7 dias de /images/. */}
           <img
-            src="/images/treino-mira/titulo.webp"
+            src="/images/treino-mira/titulo-v2.webp"
             alt="Treino de Mira"
             width={1100}
             height={825}

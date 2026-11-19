@@ -292,7 +292,7 @@ M7arenaSite/
 │   │   │   │   ├── caitlyn-medio.webp
 │   │   │   │   ├── caitlyn-ruim.webp
 │   │   │   │   ├── caitlyn.webp
-│   │   │   │   └── titulo.webp
+│   │   │   │   └── titulo-v2.webp
 │   │   │   ├── 25947-5-twisted-fate-picture_800x800.webp
 │   │   │   ├── animated-battle-academia.webm
 │   │   │   ├── animated-highnoon-lucian.webm

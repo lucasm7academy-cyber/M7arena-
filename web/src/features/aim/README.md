@@ -21,7 +21,7 @@ sem anúncio de poker.
 | [components/drawAim.ts](components/drawAim.ts) | Canvas 2D: alvos, burst, pontos, erros, banner de nível e rastro contínuo do cursor. Não conhece React. |
 | [components/AimRoomHeader.tsx](components/AimRoomHeader.tsx) | Voltar para Jogar, título textual “Treino de Mira” e HUD. |
 | [components/AimHud.tsx](components/AimHud.tsx) | Corações vermelhos, Nível/Pontos/Tempo e som. Sem combo/APM/acerto. |
-| [components/AimStart.tsx](components/AimStart.tsx) | Apresentação com o logo `/images/treino-mira/titulo.webp`, Caitlyn e CTA em Jogar, Home e arena parada. |
+| [components/AimStart.tsx](components/AimStart.tsx) | Apresentação com o logo `/images/treino-mira/titulo-v2.webp`, Caitlyn e CTA em Jogar, Home e arena parada. |
 | [components/AimResult.tsx](components/AimResult.tsx) | Nota, pontuação, arte por faixa, métricas 2×2, estado do envio e replay. |
 | [components/AimLeaderboard.tsx](components/AimLeaderboard.tsx) | Top 20 Flick, destaque pessoal confirmado, estados vazio/erro e exemplos na falha. |
 | [components/frames.ts](components/frames.ts) | Recortes e paletas de nível/nota. |
