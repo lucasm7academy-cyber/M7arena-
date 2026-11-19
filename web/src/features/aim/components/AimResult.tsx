@@ -216,15 +216,22 @@ export function AimResult({ result, submit, onReplay, onRetrySubmit, onViewRanki
                 </span>
               </button>
 
-              {/* Leva para a lista completa, já ancorada no ranking do /jogar. */}
+              {/* Leva para a lista completa, já ancorada no ranking do /jogar.
+                  Borda em camada própria (p-[1px]) porque clip-path em elemento
+                  com border apaga a linha justamente no canto cortado. */}
               <button
                 type="button"
                 onClick={onViewRanking}
-                className="inline-flex min-h-12 items-center justify-center gap-2 border border-white/15 px-6 py-3.5 text-[11px] font-black uppercase tracking-[0.18em] text-white/70 transition-colors duration-200 hover:border-white/35 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                style={{ clipPath: AIM_CUT_BUTTON }}
+                className="group relative p-[1px] text-[11px] font-black uppercase tracking-[0.18em] text-white/70 transition-colors duration-200 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                style={{ clipPath: AIM_CUT_BUTTON, background: 'rgba(255,255,255,0.22)' }}
               >
-                Ver ranking
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <span
+                  className="relative z-10 flex min-h-12 items-center justify-center gap-2 bg-[#0b0b0d] px-6 py-3.5 transition-colors duration-200 group-hover:bg-[#14141a]"
+                  style={{ clipPath: AIM_CUT_BUTTON_IN }}
+                >
+                  Ver ranking
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
               </button>
             </div>
           </div>

@@ -108,13 +108,19 @@ export default function TreinoMira() {
                   />
                 ) : (
                   /* Arte fora do ar: o ícone da mira ocupa o MESMO quadro (nada
-                     de espaço vazio no card). */
+                     de espaço vazio no card). Borda e recorte em camadas
+                     separadas para a linha não sumir no canto cortado. */
                   <div
                     aria-hidden="true"
-                    className="grid h-full w-full place-items-center border border-[#FFB700]/25 bg-[#FFB700]/5"
-                    style={{ clipPath: AIM_CUT_TAG }}
+                    className="grid h-full w-full place-items-center bg-[#FFB700]/25"
+                    style={{ clipPath: AIM_CUT_TAG, padding: 1 }}
                   >
-                    <Crosshair className="h-8 w-8 text-[#FFB700]/70" />
+                    <div
+                      className="grid h-full w-full place-items-center bg-[#0b0b0d]"
+                      style={{ clipPath: AIM_CUT_TAG }}
+                    >
+                      <Crosshair className="h-8 w-8 text-[#FFB700]/70" />
+                    </div>
                   </div>
                 )}
               </div>
