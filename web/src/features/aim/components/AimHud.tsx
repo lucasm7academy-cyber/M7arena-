@@ -36,7 +36,7 @@ export function AimHud({ hud, muted, onToggleMuted }: {
               <motion.span key={i} initial={false}
                 animate={!reduced && lost ? { scale: [1, 1.25, .8, 1] } : { scale: 1 }}
                 transition={{ duration: reduced ? 0 : .14 }} className="block">
-                <Heart className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={1.6}
+                <Heart className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={1.6}
                   fill={filled ? '#e5484d' : 'none'} stroke={filled ? '#e5484d' : '#ffffff26'}
                   style={{ filter: filled ? 'drop-shadow(0 0 4px #e5484d45)' : undefined }} />
               </motion.span>
