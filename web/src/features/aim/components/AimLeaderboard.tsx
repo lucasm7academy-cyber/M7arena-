@@ -81,8 +81,9 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
   const colunas = [visible.slice(0, metade), visible.slice(metade)];
 
   const linha = (row: ApiAimScore, indiceGlobal: number) => {
-    // id da linha é id do score, não do usuário. Nome não prova identidade.
-    const mine = !example && Boolean(personal?.row && row.id === personal.row.id);
+    // Só a linha que é realmente a nota confirmada do jogador ganha destaque.
+    // Comparar ids indefinidos marcaria todas as linhas (bug do "tudo amarelo").
+    const mine = !example && Boolean(personal?.row?.id && row.id && personal.row.id === row.id);
     const tint = AIM_GRADE_COLORS[row.grade] ?? '#8a8a92';
     const posicao = indiceGlobal + 1;
     const corPosicao = POSICAO_COR[indiceGlobal] ?? '#ffffff40';
@@ -127,7 +128,7 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
               Você
             </span>
           )}
-          {newRecordId === row.id && (
+          {newRecordId && row.id && newRecordId === row.id && (
             <span className="ml-1.5 align-middle text-[8px] font-black uppercase leading-none tracking-[0.16em] text-[#39ff14]">
               recorde
             </span>
@@ -172,14 +173,18 @@ export function AimLeaderboard({ refreshKey = 0, signedIn = false, personal = nu
       )}
 
       {visible.length > 0 && (
-        <div className="relative overflow-hidden p-[1px] bg-white/10" style={{ clipPath: AIM_CUT_CARD }}>
-          <div className="bg-[#08080a] p-2 sm:p-3" style={{ clipPath: AIM_CUT_CARD_IN }}>
+        <div
+          className="relative overflow-hidden"
+          style={{ clipPath: AIM_CUT_CARD, backgroundColor: '#15151a', padding: 1, isolation: 'isolate' }}
+        >
+          <div style={{ clipPath: AIM_CUT_CARD_IN, backgroundColor: '#08080a' }} className="p-2 sm:p-3">
             <div className="grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2">
               {colunas.map((grupo, indiceColuna) => (
                 <ol
                   key={indiceColuna}
                   start={indiceColuna * metade + 1}
                   className="flex flex-col gap-0.5"
+                  aria-label={indiceColuna === 0 ? 'Posições 1 a 10' : 'Posições 11 a 20'}
                 >
                   {grupo.map((row, i) => linha(row, indiceColuna * metade + i))}
                 </ol>

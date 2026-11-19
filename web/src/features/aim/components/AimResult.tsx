@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, ArrowUpRight } from 'lucide-react';
 import type { AimRoundResult, AimSubmit } from '../hooks/useAimGame';
 import type { ApiAimSubmitResult } from '../../../lib/api';
 import { MODE_LABEL } from '../domain/engine';
@@ -12,6 +12,7 @@ interface AimResultProps {
   submit: AimSubmit;
   onReplay: () => void;
   onRetrySubmit: () => void;
+  onViewRanking: () => void;
 }
 
 /**
@@ -22,7 +23,7 @@ interface AimResultProps {
  * (sangrando no card), métricas em faixa própria e o ranking abaixo. No mobile
  * a arte desce para o rodapé do card.
  */
-export function AimResult({ result, submit, onReplay, onRetrySubmit }: AimResultProps) {
+export function AimResult({ result, submit, onReplay, onRetrySubmit, onViewRanking }: AimResultProps) {
   const replayRef = useRef<HTMLButtonElement | null>(null);
   const reduceMotion = useReducedMotion();
   const gradeColor = AIM_GRADE_COLORS[result.grade.grade] ?? result.grade.tint;
@@ -193,7 +194,7 @@ export function AimResult({ result, submit, onReplay, onRetrySubmit }: AimResult
               )}
             </div>
 
-            <div className="mt-4 flex justify-center">
+            <div className="mt-4 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <button
                 ref={replayRef}
                 type="button"
@@ -213,6 +214,17 @@ export function AimResult({ result, submit, onReplay, onRetrySubmit }: AimResult
                   <RotateCcw className="h-4 w-4" />
                   Jogar de novo
                 </span>
+              </button>
+
+              {/* Leva para a lista completa, já ancorada no ranking do /jogar. */}
+              <button
+                type="button"
+                onClick={onViewRanking}
+                className="inline-flex min-h-12 items-center justify-center gap-2 border border-white/15 px-6 py-3.5 text-[11px] font-black uppercase tracking-[0.18em] text-white/70 transition-colors duration-200 hover:border-white/35 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                style={{ clipPath: AIM_CUT_BUTTON }}
+              >
+                Ver ranking
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>

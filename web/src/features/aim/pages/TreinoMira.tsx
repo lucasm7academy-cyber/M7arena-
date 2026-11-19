@@ -166,7 +166,13 @@ export default function TreinoMira() {
           </div>
         )}
         {game.phase === 'finished' && game.result && (
-          <AimResult result={game.result} submit={game.submit} onReplay={game.start} onRetrySubmit={game.retrySubmit} />
+          <AimResult
+            result={game.result}
+            submit={game.submit}
+            onReplay={game.start}
+            onRetrySubmit={game.retrySubmit}
+            onViewRanking={() => navigate('/jogar#aim-ranking')}
+          />
         )}
       </AimCanvas>
     </main>
