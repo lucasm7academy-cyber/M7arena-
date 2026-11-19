@@ -21,21 +21,24 @@ export interface Target {
   vy: number;
   hitAt?: number; // momento do acerto (para a animação de estouro)
   hitWindow?: 300 | 100 | 50;
-  hitCombo?: number;
+  hitLevel?: number;
 }
 
 export interface AimConfig {
   mode: AimMode;
   width: number;
   height: number;
-  durationMs: number;
+  maxLives?: number;
 }
 
 export interface AimState {
   mode: AimMode;
   width: number;
   height: number;
-  durationMs: number;
+  lives: number;
+  maxLives: number;
+  lastSpawn: { x: number; y: number } | null;
+  spawnDistancePhase: number;
   running: boolean;
   startedAt: number;
   now: number;
@@ -43,8 +46,6 @@ export interface AimState {
   spawnCooldown: number;
   nextId: number;
   score: number;
-  combo: number;
-  bestCombo: number;
   hits: number;
   misses: number;
   expired: number;
@@ -60,7 +61,7 @@ export interface AimEvent {
   y?: number;
   value?: number;
   window?: 300 | 100 | 50;
-  combo?: number;
+  level?: number;
   at: number;
 }
 
@@ -72,7 +73,7 @@ export const MODE_LABEL: Record<AimMode, string> = {
 
 export const MODE_HINT: Record<AimMode, string> = {
   flick: 'Alvos aparecem em pontos aleatórios e encolhem. Clique antes de sumir.',
-  track: 'Segure e arraste pelos alvos em movimento. Não há penalidade ao arrastar no vazio.',
+  track: 'Acompanhe os alvos em movimento e clique. Segurar ou arrastar não pontua.',
   precision: 'Alvos menores, mais tempo, sem desculpa: acerte o centro.',
 };
 
@@ -84,18 +85,17 @@ const MODE_TUNING: Record<AimMode, {
   moving: boolean;
   spawnGap: number;
 }> = {
-  flick: { startRadius: 46, endRadius: 20, startLife: 1800, endLife: 720, moving: false, spawnGap: 240 },
-  track: { startRadius: 40, endRadius: 22, startLife: 2400, endLife: 1400, moving: true, spawnGap: 520 },
-  precision: { startRadius: 26, endRadius: 12, startLife: 2000, endLife: 1100, moving: false, spawnGap: 420 },
+  flick: { startRadius: 46, endRadius: 24, startLife: 2800, endLife: 1100, moving: false, spawnGap: 720 },
+  track: { startRadius: 42, endRadius: 26, startLife: 3400, endLife: 1700, moving: true, spawnGap: 950 },
+  precision: { startRadius: 30, endRadius: 16, startLife: 3200, endLife: 1500, moving: false, spawnGap: 850 },
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /** Curva de dificuldade: começa leve e sobe de forma contínua (não em degraus). */
 export function difficultyAt(state: AimState): number {
-  const progress = Math.min(1, Math.max(0, (state.now - state.startedAt) / state.durationMs));
-  // easeOutQuad: sobe rápido no início e estabiliza, sem platô evidente
-  return Math.min(1, progress * (2 - progress) * 0.92 + Math.min(0.08, state.hits / 400));
+  const ramp = Math.min(1, Math.max(0, state.score / 4000 + elapsed(state) / 60000 * .15));
+  return ramp * ramp * (3 - 2 * ramp);
 }
 
 export function createAimState(config: AimConfig): AimState {
@@ -103,7 +103,10 @@ export function createAimState(config: AimConfig): AimState {
     mode: config.mode,
     width: config.width,
     height: config.height,
-    durationMs: config.durationMs,
+    maxLives: config.maxLives ?? 5,
+    lives: config.maxLives ?? 5,
+    lastSpawn: null,
+    spawnDistancePhase: 0,
     running: false,
     startedAt: 0,
     now: 0,
@@ -111,8 +114,6 @@ export function createAimState(config: AimConfig): AimState {
     spawnCooldown: 0,
     nextId: 1,
     score: 0,
-    combo: 0,
-    bestCombo: 0,
     hits: 0,
     misses: 0,
     expired: 0,
@@ -126,10 +127,11 @@ export function startAim(state: AimState, now: number, seed = 0): AimState {
   state.running = true;
   state.startedAt = now;
   state.now = now;
+  state.lives = state.maxLives;
+  state.lastSpawn = null;
+  state.spawnDistancePhase = 0;
   state.targets = [];
   state.score = 0;
-  state.combo = 0;
-  state.bestCombo = 0;
   state.hits = 0;
   state.misses = 0;
   state.expired = 0;
@@ -140,6 +142,7 @@ export function startAim(state: AimState, now: number, seed = 0): AimState {
   state.nextId = 1;
   // Alvo inicial já visível: a primeira ação acontece em <1s.
   spawnTarget(state, now);
+  state.spawnCooldown = MODE_TUNING[state.mode].spawnGap;
   if (seed) state.difficulty = 0;
   return state;
 }
@@ -153,17 +156,60 @@ export function maxTargets(state: AimState): number {
   return base + Math.floor(state.difficulty * 2);
 }
 
+/** Total de alvos que realmente apareceram; o id visível e o HUD usam a mesma sequência. */
+export function levelOf(state: AimState): number {
+  return state.nextId - 1;
+}
+
 export function spawnTarget(state: AimState, now: number): Target | null {
   if (state.targets.filter((t) => t.hitAt === undefined).length >= maxTargets(state)) return null;
   const tuning = MODE_TUNING[state.mode];
   const d = state.difficulty;
-  const r = Math.round(lerp(tuning.startRadius, tuning.endRadius, d));
+  const level = state.nextId;
+  const shrink = Math.min(1, Math.max(0, (level - 100) / 80));
+  const r = Math.max(4, Math.min(Math.round(lerp(tuning.startRadius, tuning.endRadius, shrink)), state.width / 2 - 4, state.height / 2 - 4));
   const life = Math.round(lerp(tuning.startLife, tuning.endLife, d));
-  const pad = r + 12;
+  const padX = Math.min(r + 12, state.width / 2);
+  const padY = Math.min(r + 12, state.height / 2);
+  const previous = state.lastSpawn;
+  // Primeiro perto/perto/longe; entre 20 e 60 a sequência converge para perto/longe.
+  // Só spawns aceitos avançam a sequência, nunca tentativas bloqueadas.
+  const transition = Math.min(1, Math.max(0, (level - 20) / 40));
+  const stride = lerp(1 / 3, 1 / 2, transition);
+  const distancePhase = state.spawnDistancePhase + stride;
+  const far = distancePhase >= 1 - 1e-6;
+  const diagonal = Math.hypot(state.width, state.height);
+  const minimum = (far ? .42 : .10) * diagonal;
+  const maximum = (far ? .55 : .22) * diagonal;
+  const alive = state.targets.filter((target) => target.hitAt === undefined);
+  const free = (x: number, y: number) => alive.every((target) =>
+    Math.hypot(x - target.x, y - target.y) >= Math.max(2.2 * r, r + target.r + 4));
+  let position: { x: number; y: number } | null = null;
+  let fallback: { x: number; y: number } | null = null;
+  let closestToBand = Infinity;
+  // Rejection sampling mantém distribuição uniforme entre os pontos aceitos.
+  // Limite finito: em viewport estreita a distância desejada pode ser impossível.
+  for (let attempt = 0; attempt < 240; attempt++) {
+    const x = randomBetween(padX, state.width - padX);
+    const y = randomBetween(padY, state.height - padY);
+    if (!free(x, y)) continue;
+    const distance = previous ? Math.hypot(x - previous.x, y - previous.y) : Infinity;
+    if (previous && distance < Math.max(2.2 * r, 1)) continue;
+    const outsideBand = Math.max(minimum - distance, distance - maximum, 0);
+    if (outsideBand < closestToBand) {
+      fallback = { x, y };
+      closestToBand = outsideBand;
+    }
+    if (!previous || (distance >= minimum && distance <= maximum)) { position = { x, y }; break; }
+  }
+  position ??= fallback;
+  // Nunca força sobreposição só para preencher a fila: tenta de novo no tick.
+  if (!position) return null;
+  const { x, y } = position;
   const target: Target = {
     id: state.nextId++,
-    x: randomBetween(pad, Math.max(pad, state.width - pad)),
-    y: randomBetween(pad, Math.max(pad, state.height - pad)),
+    x,
+    y,
     r,
     r0: r,
     rMin: tuning.endRadius,
@@ -173,12 +219,19 @@ export function spawnTarget(state: AimState, now: number): Target | null {
     vy: 0,
   };
   if (tuning.moving) {
-    const speed = lerp(40, 130, d); // px/s
+    const speed = lerp(24, 105, d); // px/s
     const angle = Math.random() * Math.PI * 2;
     target.vx = Math.cos(angle) * speed;
     target.vy = Math.sin(angle) * speed;
   }
   state.targets.push(target);
+  if (previous) state.spawnDistancePhase = far ? Math.max(0, distancePhase - 1) : distancePhase;
+  state.lastSpawn = { x, y };
+  if (level % 20 === 0) {
+    pushEvent(state, { kind: 'level', level, at: now });
+    // Virada de faixa devolve 1 coração (teto = maxLives).
+    state.lives = Math.min(state.maxLives, state.lives + 1);
+  }
   return target;
 }
 
@@ -186,9 +239,10 @@ export function spawnTarget(state: AimState, now: number): Target | null {
 export function tick(state: AimState, now: number, dtMs: number): AimState {
   if (!state.running) return state;
   state.now = now;
-  state.difficulty = difficultyAt(state);
+  // Filtro de 18s: score alto não muda o ritmo dos alvos abruptamente.
+  state.difficulty += (difficultyAt(state) - state.difficulty) * (1 - Math.exp(-Math.max(0, dtMs) / 18000));
 
-  if (now - state.startedAt >= state.durationMs) {
+  if (state.lives <= 0) {
     state.running = false;
     return state;
   }
@@ -213,20 +267,22 @@ export function tick(state: AimState, now: number, dtMs: number): AimState {
     if (now - target.born >= target.life) {
       target.hitAt = -1; // marca expirado
       state.expired += 1;
-      state.combo = 0;
       pushEvent(state, { kind: 'expire', x: target.x, y: target.y, at: now });
+      loseLife(state);
+      if (!state.running) break;
     }
   }
 
   // Remove alvos resolvidos (acertados ou expirados) depois da animação.
   state.targets = state.targets.filter((t) => t.hitAt === undefined || (t.hitAt > 0 && now - t.hitAt < 260));
 
+  if (!state.running) return state;
   state.spawnCooldown -= dtMs;
   if (state.spawnCooldown <= 0) {
     const pending = state.targets.filter((t) => t.hitAt === undefined).length;
     if (pending < maxTargets(state)) {
       spawnTarget(state, now);
-      state.spawnCooldown = Math.max(140, tuning.spawnGap - state.difficulty * 140);
+      state.spawnCooldown = lerp(tuning.spawnGap, tuning.spawnGap * .45, state.difficulty);
     }
   }
   return state;
@@ -237,34 +293,29 @@ function pushEvent(state: AimState, event: Omit<AimEvent, 'id'>): void {
   if (state.lastEvents.length > 24) state.lastEvents.shift();
 }
 
+function loseLife(state: AimState): void {
+  state.lives = Math.max(0, state.lives - 1);
+  if (state.lives === 0) state.running = false;
+}
+
 export interface HitResult {
   hit: boolean;
   points: number;
   target?: Target;
 }
 
-/** Janela visual de timing; não altera a fórmula de pontos existente. */
+/** Pontos pela janela de timing: início 300, intermediário 100, último instante 50. */
 export function timingWindow(target: Target, now: number): 300 | 100 | 50 {
   const elapsed = Math.max(0, now - target.born) / target.life;
   return elapsed < 0.4 ? 300 : elapsed < 0.75 ? 100 : 50;
 }
 
-export const TIMING_COLOR = { 300: '#38e8ff', 100: '#3fbf9a', 50: '#FFB700' } as const;
-
-/** Mesma pontuação do clique, sem tentativa/erro quando o arrasto passa no vazio.
- * hitAt é a trava por alvo: um alvo resolvido nunca pontua novamente, inclusive
- * durante os 260ms de animação (mais que o cooldown de 80ms).
- */
-export function dragHit(state: AimState, x: number, y: number, now: number): HitResult {
-  if (!state.running || !state.targets.some((target) =>
-    target.hitAt === undefined && Math.hypot(x - target.x, y - target.y) <= target.r
-  )) return { hit: false, points: 0 };
-  return hitTest(state, x, y, now);
-}
+// Arrasto não é uma via de pontuação. Somente hitTest em pointerdown.
 
 /** Registra um clique nas coordenadas do canvas. */
 export function hitTest(state: AimState, x: number, y: number, now: number): HitResult {
   if (!state.running) return { hit: false, points: 0 };
+  state.now = now;
   // Prioriza o alvo mais recente (o que está por cima).
   for (let i = state.targets.length - 1; i >= 0; i--) {
     const target = state.targets[i];
@@ -273,26 +324,20 @@ export function hitTest(state: AimState, x: number, y: number, now: number): Hit
     const dy = y - target.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
     if (distance <= target.r) {
-      const remaining = Math.max(0, 1 - (now - target.born) / target.life);
-      const precision = 1 - Math.min(1, distance / target.r);
-      const speedBonus = Math.round(remaining * 60);
-      const precisionBonus = Math.round(precision * 40);
-      state.combo += 1;
-      state.bestCombo = Math.max(state.bestCombo, state.combo);
       state.hits += 1;
       state.reactionTotal += now - target.born;
-      const points = 100 + speedBonus + precisionBonus + Math.min(150, state.combo * 5);
+      const points = timingWindow(target, now);
       state.score += points;
       target.hitAt = now;
       target.hitWindow = timingWindow(target, now);
-      target.hitCombo = state.combo;
-      pushEvent(state, { kind: 'hit', x, y, value: points, window: target.hitWindow, combo: state.combo, at: now });
+      target.hitLevel = levelOf(state);
+      pushEvent(state, { kind: 'hit', x, y, value: points, window: target.hitWindow, level: target.hitLevel, at: now });
       return { hit: true, points, target };
     }
   }
   state.misses += 1;
-  state.combo = 0;
   pushEvent(state, { kind: 'miss', x, y, at: now });
+  loseLife(state);
   return { hit: false, points: 0 };
 }
 
@@ -312,9 +357,9 @@ export function aimsPerMinute(state: AimState): number {
   return Math.round((state.hits / elapsed) * 60000);
 }
 
-export function progress(state: AimState): number {
-  const elapsed = Math.max(0, state.now - state.startedAt);
-  return Math.min(100, (elapsed / state.durationMs) * 100);
+/** Tempo efetivamente jogado em ms; a pausa da aba desloca startedAt. */
+export function elapsed(state: AimState): number {
+  return Math.max(0, state.now - state.startedAt);
 }
 
 /* ------------------------------------------------------------------ */
@@ -351,11 +396,25 @@ export interface LeaderboardRow {
 /** Ranking inicial da casa: dá alvo para bater, não é telemetria real. */
 export const SEED_LEADERBOARD: LeaderboardRow[] = [
   { id: 'seed-1', name: 'Vitor', mode: 'flick', score: 14820, accuracy: 97.4, apm: 96, grade: 'SS', at: 'hoje' },
-  { id: 'seed-2', name: 'Kaiô', mode: 'track', score: 11240, accuracy: 94.1, apm: 78, grade: 'S', at: 'ontem' },
-  { id: 'seed-3', name: 'Duda', mode: 'flick', score: 9860, accuracy: 92.6, apm: 84, grade: 'S', at: 'ontem' },
-  { id: 'seed-4', name: 'Nina', mode: 'precision', score: 8410, accuracy: 89.3, apm: 61, grade: 'A', at: '2 dias' },
-  { id: 'seed-5', name: 'Rafa', mode: 'flick', score: 7180, accuracy: 84.8, apm: 72, grade: 'B', at: '3 dias' },
-  { id: 'seed-6', name: 'Beto', mode: 'track', score: 5320, accuracy: 79.2, apm: 54, grade: 'B', at: '4 dias' },
+  { id: 'seed-2', name: 'Kaiô', mode: 'flick', score: 13260, accuracy: 95.8, apm: 91, grade: 'SS', at: 'hoje' },
+  { id: 'seed-3', name: 'Duda', mode: 'flick', score: 11240, accuracy: 94.1, apm: 84, grade: 'S', at: 'ontem' },
+  { id: 'seed-4', name: 'Nina', mode: 'flick', score: 9860, accuracy: 92.6, apm: 78, grade: 'S', at: 'ontem' },
+  { id: 'seed-5', name: 'Rafa', mode: 'flick', score: 8410, accuracy: 89.3, apm: 72, grade: 'A', at: '2 dias' },
+  { id: 'seed-6', name: 'Beto', mode: 'flick', score: 7180, accuracy: 84.8, apm: 66, grade: 'B', at: '3 dias' },
+  { id: 'seed-7', name: 'Lu', mode: 'flick', score: 6240, accuracy: 82.1, apm: 61, grade: 'B', at: '3 dias' },
+  { id: 'seed-8', name: 'Kira', mode: 'flick', score: 5320, accuracy: 79.2, apm: 57, grade: 'B', at: '4 dias' },
+  { id: 'seed-9', name: 'Vini', mode: 'flick', score: 4180, accuracy: 74.6, apm: 49, grade: 'C', at: '5 dias' },
+  { id: 'seed-10', name: 'Ana', mode: 'flick', score: 3260, accuracy: 68.9, apm: 43, grade: 'C', at: '6 dias' },
+  { id: 'seed-11', name: 'Téo', mode: 'flick', score: 12480, accuracy: 96.1, apm: 88, grade: 'SS', at: 'hoje' },
+  { id: 'seed-12', name: 'Mari', mode: 'flick', score: 10420, accuracy: 93.4, apm: 81, grade: 'S', at: 'ontem' },
+  { id: 'seed-13', name: 'Gu', mode: 'flick', score: 9120, accuracy: 90.8, apm: 76, grade: 'A', at: 'ontem' },
+  { id: 'seed-14', name: 'Léo', mode: 'flick', score: 7840, accuracy: 87.2, apm: 69, grade: 'A', at: '2 dias' },
+  { id: 'seed-15', name: 'Iza', mode: 'flick', score: 6720, accuracy: 83.5, apm: 64, grade: 'B', at: '2 dias' },
+  { id: 'seed-16', name: 'Caio', mode: 'flick', score: 5460, accuracy: 80.1, apm: 58, grade: 'B', at: '3 dias' },
+  { id: 'seed-17', name: 'Nanda', mode: 'flick', score: 3980, accuracy: 73.8, apm: 47, grade: 'C', at: '4 dias' },
+  { id: 'seed-18', name: 'Dudu', mode: 'flick', score: 2840, accuracy: 66.4, apm: 41, grade: 'C', at: '5 dias' },
+  { id: 'seed-19', name: 'Pris', mode: 'flick', score: 1920, accuracy: 58.7, apm: 34, grade: 'D', at: '6 dias' },
+  { id: 'seed-20', name: 'Rui', mode: 'flick', score: 1240, accuracy: 51.2, apm: 28, grade: 'D', at: '1 semana' },
 ];
 
 export function insertScore(rows: LeaderboardRow[], row: LeaderboardRow): { rows: LeaderboardRow[]; position: number } {

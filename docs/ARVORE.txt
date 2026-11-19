@@ -285,6 +285,12 @@ M7arenaSite/
 │   │   │   │   └── top3.webp
 │   │   │   ├── tierlist/
 │   │   │   │   └── jhin.png
+│   │   │   ├── treino-mira/
+│   │   │   │   ├── caitlyn-bom.webp
+│   │   │   │   ├── caitlyn-medio.webp
+│   │   │   │   ├── caitlyn-ruim.webp
+│   │   │   │   ├── caitlyn.webp
+│   │   │   │   └── titulo.webp
 │   │   │   ├── 25947-5-twisted-fate-picture_800x800.webp
 │   │   │   ├── animated-battle-academia.webm
 │   │   │   ├── animated-highnoon-lucian.webm
@@ -444,12 +450,16 @@ M7arenaSite/
 │   │   │   │   │   ├── AimHud.tsx
 │   │   │   │   │   ├── AimLeaderboard.tsx
 │   │   │   │   │   ├── AimResult.tsx
+│   │   │   │   │   ├── AimRoomHeader.tsx
+│   │   │   │   │   ├── AimStart.tsx
 │   │   │   │   │   ├── drawAim.ts
 │   │   │   │   │   └── frames.ts
 │   │   │   │   ├── domain/
 │   │   │   │   │   └── engine.ts
 │   │   │   │   ├── hooks/
-│   │   │   │   │   └── useAimGame.ts
+│   │   │   │   │   ├── useAimGame.ts
+│   │   │   │   │   ├── useAimPersonalScore.ts
+│   │   │   │   │   └── useAimSound.ts
 │   │   │   │   ├── pages/
 │   │   │   │   │   └── TreinoMira.tsx
 │   │   │   │   └── README.md
@@ -581,7 +591,7 @@ M7arenaSite/
 │   │   │   ├── salas/
 │   │   │   │   ├── components/
 │   │   │   │   │   ├── ChatDaSala.tsx
-│   │   │   │   │   └── ExtraGamesAccordion.tsx
+│   │   │   │   │   └── ExtraGamesSection.tsx
 │   │   │   │   ├── hooks/
 │   │   │   │   │   └── useSalaChat.ts
 │   │   │   │   ├── pages/

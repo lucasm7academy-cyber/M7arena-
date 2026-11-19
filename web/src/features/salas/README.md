@@ -10,11 +10,25 @@ Não é a consolidação completa de Salas.
 
 ## Sala M7 — poker e entradas extras
 
-[ExtraGamesAccordion](components/ExtraGamesAccordion.tsx) apresenta Sala M7 e
-Treino de Mira abaixo das partidas finalizadas em `/jogar`. Só um item abre por
-vez; botões nativos têm `aria-expanded`/`aria-controls`, foco visível e expansão
-de 240ms (sem animação com redução de movimento). O componente não interfere
+[ExtraGamesSection](components/ExtraGamesSection.tsx) apresenta Sala M7 e
+Treino de Mira diretamente abaixo das partidas finalizadas em `/jogar`.
+A Sala M7 é um card retangular de largura total com link para `/sala-m7`.
+O treino fica sempre aberto, sem acordeão, seta ou seletor. O componente não interfere
 em polling, cache, refs, observer ou query `view=finalizadas`.
+
+O bloco “Treino de Mira” mostra o
+[AimStart](../aim/components/AimStart.tsx) completo: título, descrição e CTA
+“Começar” à esquerda, Caitlyn solta à direita. Logo abaixo vem o top 20
+([AimLeaderboard](../aim/components/AimLeaderboard.tsx)), com linha pessoal
+baseada em envio confirmado e memória por usuário. Não existe arena em Jogar.
+O link `/jogar?treino=1#aim-ranking` foca/rola até o ranking já visível,
+com rolagem imediata em redução de movimento, sem interferir em `view=finalizadas`. O CTA vai para
+`/treino-mira?iniciar=1`; a página de treino inicia a partida e consome o
+parâmetro. Acesso direto sem query mostra a arena parada com AimStart. A sala
+permite visitante (sem envio de nota) e bloqueia telas menores que 768px;
+apresentação e ranking em Jogar continuam públicos. Envio autenticado só grava
+quando passa pela regra de melhora/corte top 20. Regras e detalhes
+do treino pertencem ao [README de Mira](../aim/README.md).
 
 - [PokerLobby](poker/pages/PokerLobby.tsx) lista a única mesa da casa `m7` e
   mesas de jogadores retornadas por `api.poker.rooms()`. Cada item mostra nome,
@@ -39,7 +53,10 @@ em polling, cache, refs, observer ou query `view=finalizadas`.
   continuam em [usePokerRoom](poker/hooks/usePokerRoom.ts), com confirmação de
   saída, tratamento de erro e proteção de sessão já existentes. Mesa grátis
   recebe 100 BB de fichas locais para viabilizar as mãos, sem débito de EA;
-  a API decide o resgate permitido. O motor de poker não mudou.
+  cashout de treino fecha sem crédito/ledger, sem converter fichas em EA.
+  **EA é separada de MC**, não é sacável e não participa de Pix/reservas MC.
+  Buy-in/cashout e criação são autoridade da
+  [API de Poker](../../../../api/src/modules/poker/README.md).
 - A mesa mantém pote central, blinds no topo, aposta/pagar no HUD flutuante,
   feltro verde com ribalta dourada discreta, avatar com anel e stack em pill,
   dealer button dourado e verso com brasão M7. [PokerDealer](poker/components/PokerDealer.tsx)

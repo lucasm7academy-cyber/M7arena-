@@ -632,6 +632,10 @@ export type ApiAimMode = "flick" | "track" | "precision";
 export interface ApiAimScore {
   id: string;
   name: string;
+  /** Nick e tag da conta Riot (quando vinculada): a lista mostra a tag antes do nick. */
+  riotNick?: string | null;
+  riotTag?: string | null;
+  avatarUrl?: string | null;
   mode: ApiAimMode;
   score: number;
   accuracy: number;
@@ -647,6 +651,8 @@ export interface ApiAimRanking {
 
 export interface ApiAimSubmitResult {
   ok: boolean;
+  /** `false` quando a rodada não alcançou o top 20 (nada é gravado no banco). */
+  saved?: boolean;
   row: ApiAimScore | null;
   position: number | null;
   erro?: string;

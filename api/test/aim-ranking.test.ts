@@ -77,7 +77,7 @@ describe("ranking de mira com autoridade do servidor", () => {
       payload({ accuracy: 101 }),
       payload({ apm: 601 }),
       payload({ combo: -1 }),
-      payload({ durationMs: 5000 }),
+      payload({ durationMs: 500 }),
       payload({ accuracy: "97" }),
     ];
     for (const invalido of invalidos) {
@@ -147,5 +147,59 @@ describe("ranking de mira com autoridade do servidor", () => {
 
     const ordem = await db.select().from(aimScores).orderBy(desc(aimScores.score)).limit(1);
     assert.equal(ordem.length, 1);
+  });
+});
+
+describe("gravação condicional: só entra no banco quem alcança o top 20", () => {
+  let ctx: any;
+  const jogadores: string[] = [];
+
+  before(async () => {
+    ctx = await setupDb();
+    // 21 jogadores: 20 preenchem o ranking, o 21º tenta ficar de fora.
+    for (let i = 0; i < 21; i++) {
+      const id = `${String(i + 1).padStart(8, "0")}-1111-1111-1111-111111111111`;
+      jogadores.push(id);
+      // e-mail único por jogador (o helper usa os 4 primeiros do id).
+      await ctx.db.insert(users).values({ id, email: `top${i + 1}@x.com`, displayName: `Jogador ${i + 1}` });
+    }
+    // Top 20 com notas decrescentes (20000, 19000, ... 1000).
+    for (let i = 0; i < 20; i++) {
+      await registrarScore(ctx.db, jogadores[i], payload({ score: 20000 - i * 1000, accuracy: 95 }));
+    }
+  });
+
+  after(async () => {
+    await ctx.client.close();
+  });
+
+  test("a nota do corte é a do 20º lugar e entra no ranking", async () => {
+    const linhas = await rankingAim(ctx.db, "flick", 20);
+    assert.equal(linhas.length, 20);
+    assert.equal(linhas[19].score, 1000);
+  });
+
+  test("quem não alcança o 20º lugar não grava nada", async () => {
+    const antes = (await ctx.db.select().from(aimScores)).length;
+    const resultado = await registrarScore(ctx.db, jogadores[20], payload({ score: 900, accuracy: 60 }));
+    assert.equal(resultado.saved, false);
+    assert.equal(resultado.row, null);
+    const depois = (await ctx.db.select().from(aimScores)).length;
+    assert.equal(depois, antes, "nada foi inserido");
+  });
+
+  test("quem alcança o top 20 grava e recebe posição", async () => {
+    const resultado = await registrarScore(ctx.db, jogadores[20], payload({ score: 9500, accuracy: 95 }));
+    assert.equal(resultado.saved, true);
+    assert.ok(resultado.row);
+    assert.ok(resultado.position && resultado.position <= 20, "posição dentro do top 20");
+  });
+
+  test("nota pior que a do próprio jogador não é gravada", async () => {
+    const antes = (await ctx.db.select().from(aimScores)).length;
+    const resultado = await registrarScore(ctx.db, jogadores[20], payload({ score: 1200, accuracy: 60 }));
+    assert.equal(resultado.saved, false);
+    const depois = (await ctx.db.select().from(aimScores)).length;
+    assert.equal(depois, antes);
   });
 });

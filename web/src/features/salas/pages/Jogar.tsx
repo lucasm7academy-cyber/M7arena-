@@ -20,7 +20,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { usePerfil } from '../../../contexts/PerfilContext';
 import { rotaDaSala as rotaDaSalaPorModo } from '../../../lib/rotas';
 import { MCIcon } from '../../../components/ui/MCIcon';
-import { ExtraGamesAccordion } from '../components/ExtraGamesAccordion';
+import { ExtraGamesSection } from '../components/ExtraGamesSection';
 import {
   ModalLoginVitrine,
   ModalVincularConta,
@@ -1377,7 +1377,7 @@ const Jogar = () => {
           )}
         </div>
 
-        <ExtraGamesAccordion />
+        <ExtraGamesSection />
       </div>
 
         {/* ============================================ */}

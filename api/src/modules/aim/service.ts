@@ -18,6 +18,8 @@ export type AimEscopo = AimMode | "all";
 
 export const LIMITE_PADRAO = 25;
 export const LIMITE_MAX = 100;
+/** Corte do ranking público: só entra no banco quem alcança este top. */
+export const LIMITE_TOP = 20;
 
 export class ErroAim extends Error {
   code: string;
@@ -81,7 +83,10 @@ export function validarEntrada(body: any): AimEntrada {
   const combo = inteiroNoIntervalo(body?.combo, 0, 10000);
   if (combo === null) throw new ErroAim("dados_invalidos");
 
-  const durationMs = inteiroNoIntervalo(body?.durationMs, 10000, 180000);
+  // Modo sobrevivência: a partida acaba quando o jogador morre, não por tempo.
+  // O piso continua barrando payload absurdamente curto; o teto cobre uma run
+  // longa (1h) sem rejeitar um jogador que aguentou muito.
+  const durationMs = inteiroNoIntervalo(body?.durationMs, 1000, 3600000);
   if (durationMs === null) throw new ErroAim("dados_invalidos");
 
   return {
@@ -103,9 +108,15 @@ export function nomeExibicao(nome: string | null | undefined, email: string | nu
 }
 
 function formaLinha(linha: any) {
+  const riotId = typeof linha.riotId === "string" ? linha.riotId.trim() : "";
+  const [nickRiot, tagRiot] = riotId.split("#");
   return {
     id: linha.id,
     name: nomeExibicao(linha.name, linha.email),
+    // Riot ID do jogador (Nick#TAG): a lista mostra a tag antes do nick.
+    riotNick: riotId ? (nickRiot || null) : null,
+    riotTag: riotId && tagRiot ? tagRiot : null,
+    avatarUrl: linha.avatarUrl ?? null,
     mode: linha.mode,
     score: linha.score,
     // O banco guarda percentual inteiro; o contrato do SDK usa número com uma
@@ -151,6 +162,8 @@ async function melhoresPorJogador(tx: any, escopo: AimEscopo, limite?: number) {
       createdAt: melhores.createdAt,
       name: users.displayName,
       email: users.email,
+      riotId: users.riotId,
+      avatarUrl: users.avatarUrl,
     })
     .from(melhores)
     .innerJoin(users, eq(users.id, melhores.userId))
@@ -166,12 +179,33 @@ export async function rankingAim(tx: any, escopo: AimEscopo, limite: number = LI
 }
 
 /**
- * POST /api/aim/scores — grava a partida e devolve `{ ok, row, position }`.
- * `position` é a posição 1-based do jogador no ranking daquele modo após a
- * inserção (o melhor score dele, não necessariamente a linha recém-gravada).
+ * POST /api/aim/scores — grava a partida **somente se ela entra no top 20**.
+ *
+ * A rodada acontece inteira no PC do jogador; o servidor só recebe o resumo no
+ * fim. Para não pesar o banco, a escrita é condicional:
+ *  - se o jogador já tem nota melhor naquele modo, nada é gravado;
+ *  - se ele ainda não tem nota, a rodada precisa alcançar o 20º lugar;
+ *  - caso contrário devolve `saved: false` e o cliente avisa sem erro.
+ *
+ * `position` é a posição 1-based do melhor score do jogador após a gravação.
  */
 export async function registrarScore(tx: any, userId: string, body: any) {
   const entrada = validarEntrada(body);
+
+  // Top 20 atual do modo (uma linha por jogador) — base da decisão de gravar.
+  const rankingAtual = await melhoresPorJogador(tx, entrada.mode, LIMITE_TOP);
+  const doJogador = rankingAtual.find((linha: any) => linha.userId === userId);
+  const corte = rankingAtual.length >= LIMITE_TOP ? Number(rankingAtual[rankingAtual.length - 1].score) : 0;
+
+  const melhora = doJogador ? entrada.score > Number(doJogador.score) : entrada.score >= corte;
+
+  if (!melhora) {
+    return {
+      saved: false,
+      row: null,
+      position: doJogador ? rankingAtual.findIndex((linha: any) => linha.userId === userId) + 1 : null,
+    };
+  }
 
   const [gravada] = await tx
     .insert(aimScores)
@@ -188,7 +222,7 @@ export async function registrarScore(tx: any, userId: string, body: any) {
     .returning();
 
   const [usuario] = await tx
-    .select({ displayName: users.displayName, email: users.email })
+    .select({ displayName: users.displayName, email: users.email, riotId: users.riotId, avatarUrl: users.avatarUrl })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -197,7 +231,8 @@ export async function registrarScore(tx: any, userId: string, body: any) {
   const indice = ranking.findIndex((linha: any) => linha.userId === userId);
 
   return {
-    row: formaLinha({ ...gravada, name: usuario?.displayName, email: usuario?.email }),
+    saved: true,
+    row: formaLinha({ ...gravada, name: usuario?.displayName, email: usuario?.email, riotId: usuario?.riotId, avatarUrl: usuario?.avatarUrl }),
     position: indice >= 0 ? indice + 1 : null,
   };
 }

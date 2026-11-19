@@ -5,33 +5,31 @@ import {
   aimsPerMinute,
   averageReaction,
   createAimState,
-  difficultyAt,
+  elapsed,
   gradeOf,
   hitTest,
-  dragHit,
-  progress,
+  levelOf,
   startAim,
   tick,
 } from '../domain/engine';
 import type { AimMode, AimState, RankGrade } from '../domain/engine';
-import { drawAimScene } from '../components/drawAim';
+import { createAimPointer, drawAimScene, sampleAimPointer } from '../components/drawAim';
 import type { AimPointer } from '../components/drawAim';
 import { api } from '../../../lib/api';
-
-/** Duração de uma rodada. O servidor recebe este valor junto da nota. */
-export const AIM_ROUND_MS = 30_000;
+import type { ApiAimSubmitResult } from '../../../lib/api';
+import { useAimSound } from './useAimSound';
 
 export type AimPhase = 'idle' | 'playing' | 'finished';
 
 /** Números que o HUD mostra: publicados a ~4 Hz, nunca a cada frame. */
 export interface AimHud {
   score: number;
-  combo: number;
-  bestCombo: number;
   accuracy: number;
   apm: number;
-  progress: number;
-  remainingMs: number;
+  elapsedMs: number;
+  lives: number;
+  maxLives: number;
+  level: number;
   difficulty: number;
   hits: number;
   misses: number;
@@ -40,10 +38,10 @@ export interface AimHud {
 
 export interface AimRoundResult {
   mode: AimMode;
+  level: number;
   score: number;
   accuracy: number;
   apm: number;
-  bestCombo: number;
   hits: number;
   misses: number;
   expired: number;
@@ -65,7 +63,7 @@ interface UseAimGameOptions {
   /** Só quem tem sessão envia nota; visitante joga e vê o ranking público. */
   canSubmit: boolean;
   /** Chamado depois que o servidor aceita a nota (para o ranking recarregar). */
-  onSaved?: () => void;
+  onSaved?: (saved: ApiAimSubmitResult) => void;
 }
 
 const HUD_INTERVAL_MS = 240;
@@ -73,13 +71,13 @@ const HUD_INTERVAL_MS = 240;
 function hudFrom(state: AimState): AimHud {
   return {
     score: state.score,
-    combo: state.combo,
-    bestCombo: state.bestCombo,
     accuracy: Math.round(accuracy(state) * 10) / 10,
     apm: aimsPerMinute(state),
-    progress: progress(state),
-    remainingMs: Math.max(0, state.durationMs - Math.max(0, state.now - state.startedAt)),
-    difficulty: difficultyAt(state),
+    elapsedMs: elapsed(state),
+    lives: state.lives,
+    maxLives: state.maxLives,
+    level: levelOf(state),
+    difficulty: state.difficulty,
     hits: state.hits,
     misses: state.misses,
     expired: state.expired,
@@ -104,11 +102,13 @@ function shiftClock(state: AimState, deltaMs: number): void {
  * envio da nota ao servidor. O React só re-renderiza em eventos.
  */
 export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
+  const { muted, toggleMuted, unlock, processEvents } = useAimSound();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<AimState>(
-    createAimState({ mode, width: 960, height: 540, durationMs: AIM_ROUND_MS }),
+    createAimState({ mode, width: 960, height: 540 }),
   );
-  const pointerRef = useRef<AimPointer>({ x: 0, y: 0, active: false });
+  const [pointer] = useState(createAimPointer);
+  const pointerRef = useRef<AimPointer>(pointer);
   const lastHudRef = useRef(0);
   const pausedAtRef = useRef(0);
   const resultRef = useRef<AimRoundResult | null>(null);
@@ -177,7 +177,8 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const scale = canvas.width / Math.max(1, state.width);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     drawAimScene(ctx, state, now, pointerRef.current);
-  }, []);
+    processEvents(state.lastEvents, now);
+  }, [processEvents]);
 
   const publishHud = useCallback((force = false) => {
     const now = performance.now();
@@ -187,6 +188,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   }, []);
 
   const submitRound = useCallback(async (round: AimRoundResult) => {
+    const savedCallback = onSavedRef.current;
     if (!canSubmitRef.current) {
       if (mountedRef.current) setSubmit({ status: 'skipped', position: null, message: null });
       return;
@@ -199,10 +201,14 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
         score: round.score,
         accuracy: Math.round(round.accuracy * 10) / 10,
         apm: round.apm,
-        combo: round.bestCombo,
+        combo: 0, // Campo legado do contrato HTTP; combo não existe no jogo.
         durationMs: round.durationMs,
       });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current) {
+        // O envio já iniciado pode confirmar depois de voltar à vitrine.
+        if (response?.ok) savedCallback?.(response);
+        return;
+      }
       if (response && response.ok === false) {
         setSubmit({
           status: 'error',
@@ -211,8 +217,13 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
         });
         return;
       }
+      // Fora do top 20 o servidor não grava nada: não é erro, é corte de ranking.
+      if (response?.saved === false) {
+        setSubmit({ status: 'skipped', position: response?.position ?? null, message: 'fora_do_top' });
+        return;
+      }
       setSubmit({ status: 'saved', position: response?.position ?? null, message: null });
-      onSavedRef.current?.();
+      savedCallback?.(response);
     } catch (error) {
       if (!mountedRef.current) return;
       const raw = error instanceof Error ? error.message : '';
@@ -237,15 +248,15 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const acc = accuracy(state);
     const round: AimRoundResult = {
       mode: state.mode,
+      level: levelOf(state),
       score: state.score,
       accuracy: Math.round(acc * 10) / 10,
       apm: aimsPerMinute(state),
-      bestCombo: state.bestCombo,
       hits: state.hits,
       misses: state.misses,
       expired: state.expired,
       reaction: averageReaction(state),
-      durationMs: state.durationMs,
+      durationMs: Math.round(elapsed(state)),
       grade: gradeOf(acc, state.score),
     };
     resultRef.current = round;
@@ -271,16 +282,16 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
         raf = requestAnimationFrame(frame);
         return;
       }
+      const previousLevel = levelOf(state);
       tick(state, now, now - last);
-      const pointer = pointerRef.current;
-      if (pointer.pressed && pointer.active) dragHit(state, pointer.x, pointer.y, now);
       last = now;
+      sampleAimPointer(pointerRef.current, now);
       paint(now);
       if (!state.running) {
         finish();
         return;
       }
-      publishHud();
+      publishHud(levelOf(state) !== previousLevel);
       raf = requestAnimationFrame(frame);
     };
 
@@ -294,6 +305,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const onVisibility = () => {
       if (document.hidden) {
         pointerRef.current.pressed = false;
+        pointerRef.current.trailCount = 0;
         pausedAtRef.current = performance.now();
         return;
       }
@@ -329,7 +341,6 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
       mode,
       width: state.width,
       height: state.height,
-      durationMs: AIM_ROUND_MS,
     });
     setPhase('idle');
     setResult(null);
@@ -340,19 +351,20 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   }, [mode, paint, publishHud]);
 
   const start = useCallback(() => {
+    unlock();
     const state = stateRef.current;
     state.mode = mode;
-    state.durationMs = AIM_ROUND_MS;
     startAim(state, performance.now());
     pointerRef.current.active = false;
     pointerRef.current.pressed = false;
-    pointerRef.current.trail = [];
+    pointerRef.current.trailCount = 0;
+    pointerRef.current.trailHead = 0;
     resultRef.current = null;
     setResult(null);
     setSubmit({ status: 'idle', position: null, message: null });
     setPhase('playing');
     publishHud(true);
-  }, [mode, publishHud]);
+  }, [mode, publishHud, unlock]);
 
   const dismissResult = useCallback(() => {
     const state = stateRef.current;
@@ -361,7 +373,6 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
       mode: state.mode,
       width: state.width,
       height: state.height,
-      durationMs: AIM_ROUND_MS,
     });
     setPhase('idle');
     setResult(null);
@@ -391,15 +402,20 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
       const state = stateRef.current;
       const point = toArenaPoint(event);
-      if (!point || !state.running || event.button !== 0) return;
+      if (!point || !state.running || event.button !== 0 || !event.isPrimary) return;
+      unlock();
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      pointerRef.current = { ...point, active: true, pressed: true, trail: [] };
-      (state.mode === 'track' ? dragHit : hitTest)(state, point.x, point.y, performance.now());
+      const pointer = pointerRef.current;
+      pointer.x = point.x;
+      pointer.y = point.y;
+      pointer.active = true;
+      pointer.pressed = true;
+      hitTest(state, point.x, point.y, performance.now());
       publishHud(true);
       paint(performance.now());
     },
-    [paint, publishHud, toArenaPoint],
+    [paint, publishHud, toArenaPoint, unlock],
   );
 
   const handlePointerMove = useCallback(
@@ -408,19 +424,11 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
       if (!point) return;
       const state = stateRef.current;
       const pointer = pointerRef.current;
-      const now = performance.now();
-      // Varre o segmento, não apenas o último ponto: movimentos rápidos não
-      // atravessam um alvo sem tocá-lo. Cada alvo só pode ser resolvido uma vez.
-      if (state.running && pointer.pressed && (event.buttons & 1)) {
-        const steps = Math.min(160, Math.max(1, Math.ceil(Math.hypot(point.x - pointer.x, point.y - pointer.y) / 4)));
-        for (let i = 1; i <= steps; i++) {
-          dragHit(state, pointer.x + (point.x - pointer.x) * i / steps, pointer.y + (point.y - pointer.y) * i / steps, now);
-        }
-      }
-      pointerRef.current = {
-        ...point, active: true, pressed: pointer.pressed && Boolean(event.buttons & 1),
-        trail: [...(pointer.trail ?? []).filter((p) => now - p.at < 220), { ...point, at: now }].slice(-40),
-      };
+      // Movimento só atualiza o cursor: nenhuma pontuação ao segurar/arrastar.
+      pointer.x = point.x;
+      pointer.y = point.y;
+      pointer.active = true;
+      pointer.pressed = pointer.pressed && Boolean(event.buttons & 1);
       if (!state.running) paint(performance.now());
     },
     [paint, toArenaPoint],
@@ -429,10 +437,13 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   const handlePointerLeave = useCallback(() => {
     pointerRef.current.active = false;
     pointerRef.current.pressed = false;
+    pointerRef.current.trailCount = 0;
     if (!stateRef.current.running) paint(performance.now());
   }, [paint]);
 
   return {
+    muted,
+    toggleMuted,
     canvasRef,
     phase,
     hud,

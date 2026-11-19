@@ -1,114 +1,191 @@
 # Treino de mira
 
-Mini-jogo de aquecimento no estilo osu!: três modos, alvos que encolhem e uma
-nota de SS a D. A página fica em `/treino-mira` (rota pública carregada por
-import lazy no [App](../../App.tsx), dentro do layout público, com portal em tela
-cheia acima do cabeçalho) e o ranking geral
-vem do servidor. Jogar exige apenas o navegador; entrar na conta serve para
-gravar a nota.
+Mini-jogo de sobrevivência no estilo osu!: modo único **Flick**, cinco vidas e
+nota de SS a D. A rota `/treino-mira` é carregada por import lazy no
+[App](../../App.tsx); visitantes podem jogar normalmente, mas a arena só abre em
+aparelho com ponteiro fino (mouse) — toque vê a tela de bloqueio.
+Apresentação e top 20 ficam abertos em `/jogar`, abaixo das partidas finalizadas.
+A [Home](../home/README.md) oferece outra entrada após o cronograma de jogos,
+sem anúncio de poker.
 
-## Entradas e arquivos
+## Responsabilidade e arquivos
 
 | Arquivo | Papel |
 |---|---|
-| [domain/engine.ts](domain/engine.ts) | Motor puro, sem DOM e sem dependências: `createAimState`, `startAim`, `tick`, `hitTest`, `dragHit`, `timingWindow`, `spawnTarget`, ajuste de dificuldade, métricas (`accuracy`, `aimsPerMinute`, `averageReaction`, `progress`, `difficultyAt`), `gradeOf`, `MODE_LABEL`, `MODE_HINT`, `SEED_LEADERBOARD`. O estado é mutável de propósito. |
-| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Dono do ciclo da rodada: guarda o estado em `ref`, roda o loop de `requestAnimationFrame`, mede o canvas (devicePixelRatio e resize), publica o HUD a ~4 Hz, pausa quando a aba é escondida e envia a nota ao servidor. |
-| [components/drawAim.ts](components/drawAim.ts) | Pintura do frame em Canvas 2D: piso, grade, alvos com anel de aproximação, estouro do acerto, eventos (`+pontos`, erro, alvo expirado), retículo e a borda pulsando nos últimos 5 s. Não conhece React. |
-| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Moldura recortada da casa + `<canvas>` responsivo e o palco dos overlays. |
-| [components/AimHud.tsx](components/AimHud.tsx) | Placar: modo, nível, temperatura do relógio, pontos, combo, melhor combo, acerto, APM e barra de progresso. |
-| [components/AimResult.tsx](components/AimResult.tsx) | Resultado da rodada: nota, números, estado do envio e ações (jogar de novo, fechar). |
-| [components/AimLeaderboard.tsx](components/AimLeaderboard.tsx) | Ranking do servidor com filtro por modo, destaque da própria linha, estado vazio e aviso quando a API não responde. |
-| [components/frames.ts](components/frames.ts) | Recortes de canto compartilhados pelos componentes acima. |
-| [pages/TreinoMira.tsx](pages/TreinoMira.tsx) | Composição da página: escolha de modo, arena, ranking e leitura da sessão. |
+| [pages/TreinoMira.tsx](pages/TreinoMira.tsx) | Acesso de visitante, bloqueio por ponteiro (toque), barra, arena, início automático e resultado. Passa `flick` fixo ao hook. |
+| [domain/engine.ts](domain/engine.ts) | Motor puro mutável: spawn, vidas, nível, timing, dificuldade, métricas, nota local e semente de exemplo. Movimento/Precisão existem internamente, sem seletor na UI. |
+| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Estado em ref, loop RAF, medição do canvas, pausa de aba, HUD e envio da rodada. |
+| [hooks/useAimSound.ts](hooks/useAimSound.ts) | Efeitos sintetizados de acerto/erro/nível; mute persistido, sem arquivos de áudio. |
+| [hooks/useAimPersonalScore.ts](hooks/useAimPersonalScore.ts) | Respostas de envio confirmadas em memória por usuário; sem persistência no navegador. |
+| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Área clicável e camadas de início/resultado. |
+| [components/drawAim.ts](components/drawAim.ts) | Canvas 2D: alvos, burst, pontos, erros, banner de nível e rastro contínuo do cursor. Não conhece React. |
+| [components/AimRoomHeader.tsx](components/AimRoomHeader.tsx) | Voltar para Jogar, título textual “Treino de Mira” e HUD. |
+| [components/AimHud.tsx](components/AimHud.tsx) | Corações vermelhos, Nível/Pontos/Tempo e som. Sem combo/APM/acerto. |
+| [components/AimStart.tsx](components/AimStart.tsx) | Apresentação com Caitlyn e CTA em Jogar, Home e arena parada. |
+| [components/AimResult.tsx](components/AimResult.tsx) | Nota, pontuação, arte por faixa, métricas 2×2, estado do envio e replay. |
+| [components/AimLeaderboard.tsx](components/AimLeaderboard.tsx) | Top 20 Flick, destaque pessoal confirmado, estados vazio/erro e exemplos na falha. |
+| [components/frames.ts](components/frames.ts) | Recortes e paletas de nível/nota. |
 
-## Fluxo da rodada
+## Acesso e fluxo
 
-1. `idle`: cartão central com três modos coloridos, dica, CTA e recorde pessoal
-   quando a própria linha está no top 25 do modo. Ausência de linha ou falha de
-   rede aparece como “—”, não como zero nem recorde inventado.
-2. `playing`: `start()` chama `startAim` com `performance.now()`; o loop chama
-   `tick(state, now, dt)` e pinta o frame. Cada `pointerdown` no canvas vira
-   `hitTest` com as coordenadas convertidas para o espaço do estado. Em Movimento,
-   o pointerdown usa `dragHit`; nos três modos, segurar e mover varre o segmento
-   entre posições em passos de até 4px. O loop também testa o cursor parado
-   enquanto pressionado, para receber alvos móveis.
-3. Fim: quando o motor para (`state.running === false`, 30 s), o resultado é
-   montado com `gradeOf(accuracy, score)` e, se houver sessão, enviado por
-   `api.aim.submitScore`. Visitante vê o convite para entrar no lugar do envio.
-4. `finished`: o resultado cobre a arena. "Jogar de novo" reinicia a rodada no
-   mesmo modo; "Fechar" volta ao convite limpando o estado. Ao aceitar a nota, o
-   ranking é recarregado (`refreshKey`).
+- **Login opcional para jogar:** após carregar AuthContext, visitante acessa
+  a arena normalmente. Sem sessão, a nota não é enviada e o resultado mostra
+  “Entre para salvar sua nota”. Não há redirecionamento automático para Login.
+  O [Login](../identity/pages/Login.tsx) continua suportando `next` se começar
+  com `/`, mas não `//`, com fallback `/lobby`; é um caminho suportado, não
+  um gate ativo da sala.
+- **Sem mouse, sem arena:** o critério é a capacidade de ponteiro
+  (`matchMedia('(pointer: coarse), (pointer: none)')`), lido de forma síncrona na
+  primeira pintura (estado inicial) e reavaliado no evento `change` com cleanup.
+  Pega celular e tablet em qualquer orientação — celular deitado tem 812px de
+  largura e passava pelo antigo `max-width: 767px` — e aparelho sem ponteiro;
+  `any-pointer` fica de fora porque notebook com tela de toque joga de mouse.
+  No lugar da arena fica um cartão central recortado no dourado com a Caitlyn
+  local (`/images/treino-mira/caitlyn.webp`; se a arte falhar, um ícone de mira
+  ocupa o mesmo quadro), o título “Disponível apenas no desktop”, a explicação
+  (no toque a disputa do ranking fica injusta) e **Voltar para Jogar**.
+- `idle`: barra e arena parada com AimStart. Não há ranking nem seletor de modo
+  dentro da sala. O botão começa Flick.
+- `/treino-mira?iniciar=1`: com mouse, um RAF inicia a
+  rodada e remove somente `iniciar` via replace. Cleanup/ref evitam início
+  duplicado. Sem mouse o autostart não agenda nada — a primeira pintura já é a
+  tela de bloqueio. Autostart pode precisar do primeiro clique para desbloquear
+  WebAudio; o jogo não espera pelo áudio.
+- `playing`: `startAim` e `tick` usam `performance.now()`. Somente pointerdown
+  primário chama `hitTest`, resolvendo no máximo um alvo por clique. Arrastar,
+  mover ou manter o botão pressionado não pontua. Rastro é apenas visual.
+- Vidas zeradas encerram a rodada; o hook captura resultado e, com sessão,
+  envia `api.aim.submitScore`. Visitante não envia. Não há encerramento por
+  cronômetro no motor.
+- `finished`: resultado sobre a arena, com “Jogar de novo” como única ação
+  principal. Falha no envio conserva retry inline; gravação exibe posição da API.
+  `saved:false` não é erro: mostra “Fora do top 20 — a nota não entrou no ranking”.
+  Não há mini ranking no card. Um envio já iniciado pode confirmar na memória
+  pessoal depois de sair da sala. Desmontar não envia rodada parcial.
 
-Trocar de modo reinicia o estado e só acontece fora da rodada; os cartões ficam
-desabilitados durante o jogo.
+## Regras do motor
 
-O X circular fixo (`aria-label="Voltar"`) volta ao lobby e a desmontagem encerra
-o loop sem enviar uma rodada parcial. O scroll do documento fica bloqueado
-enquanto a tela está aberta. Pointer capture mantém o arrasto; soltar, cancelar,
-perder captura ou esconder a aba cancela a pressão.
+- Começa com **5 vidas**. Clique vazio e alvo expirado custam uma vida cada,
+  limitadas a zero. Cada múltiplo de **20 níveis** recupera um coração, teto 5.
+- **Nível = alvos que realmente apareceram** (`nextId - 1`), não acertos nem
+  pontos. Tentativas bloqueadas de spawn não avançam o nível. HUD publica
+  mudanças no frame de spawn, além das atualizações periódicas de ~240ms.
+- Pontos por janela de vida do alvo: **300** antes de 40%, **100** de 40% até
+  antes de 75%, **50** no restante. Score é a soma, sem combo ou bônus adicional.
+  `hits`, `misses` e `expired` são separados; acerto percentual inclui os três.
+- Raio constante **até nível 100**, salvo ajuste para caber na área. Depois
+  encolhe por `clamp((nível-100)/80,0,1)`, atingindo o raio final no nível 180.
+  O anel de aproximação fecha durante a vida do alvo, sem encolher seu corpo.
+- Dificuldade usa score/tempo com smoothstep e filtro exponencial de 18s; governa
+  duração, intervalo de spawn, quantidade e velocidade, não a cor.
+- Spawn alterna distâncias próximas/longas, começando perto/perto/longe e
+  convergindo para perto/longe entre níveis 20 e 60. Evita sobreposição e limita
+  as tentativas; sem posição livre, tenta em outro ciclo. Resize reposiciona
+  alvos na área clicável.
+- Esconder a aba pausa; o relógio é deslocado no retorno para excluir a pausa
+  de tempo jogado, expiração e duração enviada.
 
-`dragHit` só chama a mesma pontuação de `hitTest` se tocar um alvo ativo. Vazio
-não incrementa tentativas/erros; `hitAt` bloqueia permanentemente repetição por
-alvo (inclusive os 260ms da animação, cobrindo o cooldown pedido de ~80ms).
-Não há fórmula paralela de pontos ou accuracy para arrasto.
+## Apresentação e som
 
-Visual: fundo preto com halos ciano/rosa, grid e estrelas discretos, anel externo
-na cor do combo (rosa, azul, verde, roxo e laranja a cada dez acertos), aro interno
-branco e número central. O approach ring branco fecha de 2,4× até 1× durante a
-vida do alvo; acertar antes interrompe o anel e dispara um burst de 200ms.
-A marca inferior e os pontos flutuantes mostram a janela de timing
-(300 ciano, 100 verde, 50 dourado), sem mudar a fórmula existente.
-Movimento tem cauda; cursor tem rastro de 180ms; erro/expiração mostra X vermelho.
-Perfect dá flash breve, erro dá shake de até 2,5px e S/SS recebe confete leve.
-Flash, shake, trail e confete respeitam redução de movimento.
+- HUD na barra: voltar + **“Treino de Mira”** em texto, corações vermelhos
+  `#e5484d`, **Nível/Pontos/Tempo** em colunas com separadores finos e som.
+  Não mostra combo, APM ou acerto; os números não têm caixas individuais.
+- Cor por faixa de **20 níveis**: 1–19 rosa `#ff66aa`, 20–39 azul `#66ccff`,
+  40–59 verde neon `#39ff14`, 60–79 roxo `#a25fff`, 80–99 laranja `#ff9f43`;
+  nível 100 reinicia rosa. Usa `floor(nível/20) % 5`, com transição de 300ms.
+  Nível, pontos e feedback de acerto seguem essa paleta.
+- Cada múltiplo de 20 gera evento único `level`: banner pixelado **“LEVEL N”**
+  por 700ms e blip/arpejo curto, independentemente de pontuar; sem flash de tela.
+- Alvo com anéis, gradiente e índice central, **sem sorriso**. Acerto usa
+  anéis/partículas na cor da faixa, **sem flash branco**. Erro/expiração mostra X,
+  shake curto do campo e vermelho restrito à borda.
+- Cursor com path contínuo de curvas quadráticas, ring buffer de 16 amostras e
+  interpolação em saltos; clique não limpa o rastro. Saída/pausa/replay limpam.
+  Redução de movimento omite rastro/shake e simplifica burst/banner/confete.
+- Fundo oficial vem de LayoutWrapper; canvas limpa cada frame e escurece em
+  preto a 22%, sem duplicar imagem/fundo. Palco fixo abaixo do header, sem portal;
+  sidebar sobrepõe o campo sem redimensioná-lo.
+- Som via AudioContext desbloqueado por gesto, com blips de acerto/erro e arpejo
+  de nível, sem música. Mute persiste em `localStorage['m7:aim:muted']`.
+  Falha de áudio/storage não impede jogar; desmontagem fecha o contexto.
 
-## Contratos
+### Resultado
 
-- Ranking: `api.aim.leaderboard(mode, limit)` → `{ rows }`, com `id`, `name`,
-  `mode`, `score`, `accuracy`, `apm`, `grade` e `at`
-  ([cliente HTTP](../../lib/api.ts)). O filtro `all` junta os três modos.
-- Envio: `api.aim.submitScore({ mode, score, accuracy, apm, combo, durationMs })`
-  → `{ ok, row, position }`. O servidor é a autoridade da nota e da posição; a
-  UI só apresenta a prévia calculada pelo motor. Detalhes de validação, uma linha
-  por jogador e recálculo da nota em
-  [Mira da API](../../../../api/src/modules/aim/README.md).
-- Sessão que cai entre a rodada e o envio (401) cai no mesmo convite para entrar;
-  payload recusado (400) aparece como falha de envio com "Tentar de novo".
-- Nada de ranking persistido no navegador. `SEED_LEADERBOARD` aparece somente
-  como exemplo identificado quando o endereço do ranking não responde.
-- Pontuação e nota saem do motor: acerto com bônus de velocidade, proximidade do
-  centro e combo; a nota usa as janelas de inspiração osu! (300/100/50) na curva
-  de `gradeOf`, e o servidor recalcula a mesma curva.
+- Nota **SS→D sem itálico**, com borda do card e botão **“Jogar de novo”** na
+  cor da nota. Pontuação e nível usam a cor da faixa alcançada na morte.
+- Caitlyn por faixa: `/images/treino-mira/caitlyn-bom.webp` (SS/S),
+  `/images/treino-mira/caitlyn-medio.webp` (A/B) e
+  `/images/treino-mira/caitlyn-ruim.webp` (C/D). Assets em
+  `web/public/images/treino-mira/`; erro de carga tenta uma vez `caitlyn.webp`.
+- Métricas **2×2**: Nível, Reação, Acerto e Acertos/erros (erros incluem expirados).
+  Reação média positiva **≤250ms verde neon**, acima disso vermelha; sem acertos
+  mostra “—”. S/SS recebe confete leve quando movimento não está reduzido.
 
-## Dependências compartilhadas
+### Ranking
 
-- [AuthContext](../../contexts/AuthContext.tsx): `user` decide se a nota é
-  enviada e qual nome destacar no ranking.
-- [lib/api.ts](../../lib/api.ts): namespaces `api.aim` e tipos `ApiAimScore`.
-- Recortes, campos e tipografia seguem a gramática da vitrine Jogar, com
-  acentos neon ciano/rosa e cor por contexto; dourado permanece pontual;
-  `motion` e `lucide-react` já são dependências do frontend. Nenhuma biblioteca
-  nova foi adicionada — a arena é Canvas 2D puro.
+- Consulta explícita `leaderboard('flick', 20)`; default compartilhado não muda.
+  No desktop (`lg`), duas colunas **1–10 | 11–20** quando há 20 linhas; com menos
+  linhas divide na metade. Em telas menores, as colunas ficam empilhadas.
+- Sem divisória por linha: posição em bolinha, avatar ou inicial, **tag antes
+  do nick** do Riot ID (fallback para `name`) e pontos + nota inline.
+- Mantém a ordem recebida do servidor. Destaque “Você” usa id confirmado do
+  score, não nome. “recorde” só aparece ao superar recorde previamente confirmado
+  na mesma montagem; não há consulta histórica pessoal.
+- **Semente de 20 linhas somente em falha** da API ou resposta sem `rows` válido,
+  identificada como exemplo. Resposta válida vazia mostra “Ninguém pontuou ainda”;
+  não é preenchida com seed. Exemplos não são telemetria nem posição pessoal.
 
-## Consumidores
+## Contratos e dependências
 
-- Rota `/treino-mira`.
-- Bloco "Novidades" da [Home](../home/README.md): anuncia Sala M7 e Treino de Mira
-  e o botão "GO!" navega para esta página.
+- [SDK](../../lib/api.ts) `api.aim.leaderboard(mode, limit)` → `{ rows }`.
+  Linha: `id`, `name`, `riotNick`, `riotTag`, `avatarUrl`, `mode`, `score`,
+  `accuracy`, `apm`, `grade`, `at`. Campos Riot/avatar podem ser nulos.
+- `submitScore({ mode, score, accuracy, apm, combo: 0, durationMs })` →
+  `{ ok:true, saved, row, position }`. Só há inserção quando a rodada passa na
+  regra de melhora/corte do top 20: jogador presente no top atual precisa
+  superar seu score; fora dele, precisa alcançar o score do 20º (ou zero
+  enquanto não há 20 jogadores). Sem melhora, `saved:false`, `row:null`, sem
+  escrita; não é erro. Detalhes e limites da decisão estão no README da API.
+  `combo` é legado enviado como zero; não há combo no
+  jogo. APM continua calculado/enviado, sem exibição no HUD/resultado/ranking.
+- Servidor valida faixas (duração **1000..3600000ms**, 1s..1h), arredonda
+  accuracy, recalcula nota e determina posição. Regras no
+  [README da API](../../../../api/src/modules/aim/README.md).
+  A prévia local pode diferir perto dos limiares pelo arredondamento da API.
+- GET retorna ranking limitado, sem `userId` ou consulta histórica pessoal;
+  `id` é de score. Não inventar posição/recorde fora de dados confirmados.
+- [AuthContext](../../contexts/AuthContext.tsx) controla a disponibilidade do envio,
+  não exige login para jogar.
+  Se sessão cair no envio (401), o hook mantém estado ignorado/convite de login;
+  400/falha exibe erro com retry.
+- Memória pessoal por usuário é volátil: reload perde confirmações, sem ranking
+  persistido no navegador. Apenas mute usa armazenamento local.
 
-## Verificações e limites
+## Consumidores e limites
 
-Em `web/`: `npm run lint` (tsc) e `npm run build`.
-
-- A página roda o jogo no navegador; o React não re-renderiza por frame — o
-  estado vive na `ref` do motor e o HUD só recebe um retrato a cada ~240 ms.
-- O canvas é medido por `ResizeObserver` e desenha em devicePixelRatio (limitado
-  a 2.5). Ao esconder a aba a rodada pausa e o relógio do motor é deslocado no
-  retorno, para não encerrar uma rodada enquanto o jogador está fora.
-- Sem teste DOM nesta consolidação: pintura, retículo, toque e resposta do mouse
-  dependem de homologação em navegador desktop e mobile; lint e build não provam
-  esses aspectos.
-- O ranking e o envio dependem do serviço `/api/aim`. Sem resposta, a página
-  continua jogável e mostra o aviso de indisponibilidade com linhas de exemplo.
-- Filtro, destaque da própria linha e ordem exibida são leitura do servidor; o
-  cliente não reordena nem recalcula posição.
+- [ExtraGamesSection](../salas/components/ExtraGamesSection.tsx): apresentação e
+  ranking em Jogar, sem arena e sem alterar polling/cache de partidas.
+  `/jogar?treino=1#aim-ranking` foca/rola a lista já aberta, imediatamente com
+  redução de movimento.
+- [Lobby](../home/pages/Lobby.tsx): AimStart após UpcomingMatches, antes dos
+  TopTeamsStickers. Não há anúncio de poker na Home.
+- A rodada e o **score nascem no cliente**. O servidor recalcula nota e posição,
+  mas não reexecuta a partida: **não existe anti-cheat**. Ranking é treino/vaidade,
+  sem EA, MC, prêmio ou classificação de torneio. Mesa de poker é outro domínio,
+  também local contra bots, documentado em [Salas](../salas/README.md).
+- Login só é exigido pelo POST de score; o bloqueio por ponteiro é controle da
+  página, não anti-cheat. GET do ranking continua público. Rodadas fora das
+  faixas da API podem ser jogadas no motor, mas recusadas no envio.
+- React não renderiza por frame; ResizeObserver mede o canvas, com DPR até 2.5.
+  Sem resposta do ranking há exemplos; falha no envio não vira nota confirmada.
+- **Custo de servidor:** loop, canvas, som e pontuação rodam inteiramente no
+  cliente. O fluxo normal autenticado faz **um único POST no fim**; visitante
+  não faz POST. Não há polling da rodada, WebSocket, cron ou escrita por frame.
+  O ranking faz GET na montagem/atualização explícita, sem polling; retry manual
+  do envio pode gerar outro POST, não um ciclo periódico.
+- Verificações pertinentes de código: `npm run lint` e `npm run build` em `web/`.
+  Não homologam pintura, mouse, áudio, navegação/login ou imagens em navegador.
+  Mobile tem tela de bloqueio, não arena homologada para toque. Edição documental
+  exige conferir fontes/links, árvore e grafo, não testes funcionais.
+  O bloqueio é de página e depende do navegador reportar `pointer: coarse`; não
+  há verificação de navegador/ponteiro real nas checagens de código.

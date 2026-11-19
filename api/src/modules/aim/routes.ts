@@ -44,8 +44,8 @@ aimRouter.post("/scores", async (req, res) => {
     if (!user) {
       return res.status(401).json({ error: "nao_autenticado" });
     }
-    const { row, position } = await registrarScore(db, user.id, req.body ?? {});
-    return res.json({ ok: true, row, position });
+    const { saved, row, position } = await registrarScore(db, user.id, req.body ?? {});
+    return res.json({ ok: true, saved, row, position });
   } catch (error: any) {
     if (error instanceof ErroAim) {
       return res.status(400).json({ error: error.code });

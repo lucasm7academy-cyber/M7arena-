@@ -32,8 +32,9 @@ códigos Riot reais. O [README das migrations](migrations/README.md) explica a
 âncora do histórico, uso em banco vazio e evolução de bancos existentes.
 
 Uma baseline não é backup de dados. O snapshot JSON atual descreve o schema para
-o Drizzle calcular a próxima mudança; o journal ordena as migrations. Há apenas
-um snapshot inicial e uma entrada inicial, sem a antiga sequência consolidada.
+o Drizzle calcular a próxima mudança; o journal ordena baseline e incrementos.
+O histórico ativo tem snapshots e entradas de 0000, 0001 (mira/EA/sessões) e
+0002 (mesas de poker), conforme o README de migrations.
 São metadados ativos da ferramenta, não checkpoints de desenvolvimento.
 
 Ao criar/modificar tabela, atualize o schema TypeScript e gere/revise uma migration

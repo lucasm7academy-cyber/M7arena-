@@ -6,12 +6,16 @@ ranking, jornada, depoimentos, comunidade e FAQ. O [App](../../App.tsx) carrega 
 página por import lazy na rota `/lobby`; layout e condições de montagem
 permanecem no App.
 
-O bloco "Novidades" fica logo depois do hero e antes de "Assista Agora": dois
-cartões anunciam a Sala M7 (poker de essência, link `/sala-m7`) e o
-[Treino de Mira](../aim/README.md) (link `/treino-mira`), com o botão "GO!" que
-navega para o treino. Os cartões são links (`react-router-dom`), mantêm o recorte
-de canto da casa e não duplicam regras dos dois destinos — a sala e o jogo vivem
-nos seus próprios módulos.
+Não há anúncio de poker na Home. O [Treino de Mira](../aim/README.md) fica
+imediatamente após o cronograma de jogos (`UpcomingMatches`), antes de
+`TopTeamsStickers`, usando [AimStart](../aim/components/AimStart.tsx):
+Caitlyn solta e CTA para `/treino-mira?iniciar=1`. A sala permite visitante,
+sem enviar nota anônima, e bloqueia quem não tem mouse (ponteiro de toque); envio
+autenticado tem gravação
+condicional à melhora/corte top 20. Regras de acesso e rodada pertencem à feature Mira.
+Não há cópia do componente nem anúncio de 3 modos/30s; regras,
+arte e dinâmica pertencem à feature Mira. Os demais blocos da Home e seus
+caches permanecem independentes.
 
 - [UpcomingMatches](components/UpcomingMatches.tsx): carrossel e `MatchPoster`,
   com pausa por mouse/foco, navegação e intervalo de oito segundos.

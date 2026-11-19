@@ -27,12 +27,19 @@ export default function Login() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Destino após entrar: `?next=/treino-mira` (só caminho interno). Sem isso,
+  // quem veio do treino de mira cai no lobby e perde a rodada.
+  const destinoPosLogin = (() => {
+    const next = new URLSearchParams(window.location.search).get('next') || '';
+    return next.startsWith('/') && !next.startsWith('//') ? next : '/lobby';
+  })();
+
   // ── Redirecionar se já logado ─────────────────────
   useEffect(() => {
     if (user) {
-      navigate('/lobby', { replace: true });
+      navigate(destinoPosLogin, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, destinoPosLogin]);
 
   // ── Captura erro de OAuth vindo da URL (?erro=...) ──
   useEffect(() => {
@@ -130,7 +137,7 @@ export default function Login() {
         await register(email, senha, email.split('@')[0]);
         setSuccessMessage('Conta criada!');
         setEmail(''); setSenha(''); setConfirmarSenha('');
-        navigate('/lobby');
+        navigate(destinoPosLogin);
       } catch (err: any) {
         showError(err?.message || 'Não foi possível criar a conta.');
       } finally {
@@ -142,7 +149,7 @@ export default function Login() {
       setIsSubmitting(true);
       try {
         await login(email, senha);
-        navigate('/lobby');
+        navigate(destinoPosLogin);
       } catch (err: any) {
         showError(err?.message || 'Não foi possível entrar.');
       } finally {
