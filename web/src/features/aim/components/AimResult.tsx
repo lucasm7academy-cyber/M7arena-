@@ -90,6 +90,11 @@ export function AimResult({ result, submit, onReplay, onRetrySubmit, onViewRanki
                 </span>{' '}
                 segundos
               </h2>
+              {result.interrompida && (
+                <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.16em] text-white/40">
+                  Rodada encerrada: aba em segundo plano
+                </p>
+              )}
 
               {/* Nota + pontuação: rótulos na mesma linha, números alinhados embaixo */}
               <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 sm:gap-6">

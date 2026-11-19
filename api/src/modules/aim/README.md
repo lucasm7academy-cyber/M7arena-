@@ -9,7 +9,7 @@ O [bootstrap](../../index.ts) monta o router em `/api/aim`. A autenticação do
 | Arquivo / prefixo | Método e caminho relativo | Contrato |
 |---|---|---|
 | [routes.ts](routes.ts), `/api/aim` | `GET /leaderboard` | Público. `mode=all\|flick\|track\|precision` (default `all`; outro valor = 400 `modo_invalido`) e `limit` 1..100 (default 25, ausente/fora da faixa usa o padrão/teto). |
-| [routes.ts](routes.ts) | `POST /scores` | Autenticado. `{ mode, score, accuracy, apm, combo, durationMs }`; devolve `{ ok:true, saved, row, position }`. Gravação condicional ao corte/melhora; `saved:false` não é erro. Payload inválido = 400 `dados_invalidos`. |
+| [routes.ts](routes.ts) | `POST /scores` | Autenticado. `{ mode, score, accuracy, apm, combo, durationMs, hits, misses, expired, viewport?, telemetria? }`; devolve `{ ok:true, saved, row, position }`. Gravação condicional ao corte/melhora; `saved:false` não é erro. Payload malformado = 400 `dados_invalidos`; partida que não fecha = 400 `partida_incoerente` + `motivo`. |
 
 ## Regras e invariantes
 
@@ -19,10 +19,36 @@ O [bootstrap](../../index.ts) monta o router em `/api/aim`. A autenticação do
   qualquer `grade` enviada pelo cliente.
 - Limites validados: `mode` na lista; `score` 0..200000; `accuracy` 0..100;
   `apm` 0..600; `combo` 0..10000; `durationMs` **1000..3600000** (1s..1h,
-  inclusive), para sobrevivência encerrada por vidas, não por cronômetro. Campos inteiros
+  inclusive), para sobrevivência encerrada por vidas, não por cronômetro; `hits`,
+  `misses` e `expired` inteiros ≥ 0 (obrigatórios) e `telemetria`/`viewport`, quando
+  enviados, numéricos com no máximo 400 amostras por série. Campos inteiros
   exigem inteiro; `accuracy` aceita decimal e é arredondada para o percentual
   inteiro persistido (`accuracy_pct`). A nota é calculada sobre esse percentual
   arredondado, para grade e número exibido não divergirem.
+- **Coerência da partida** ([service.ts](service.ts), `validarCoerencia`): depois
+  da checagem estrutural e antes da gravação, o resumo precisa fechar com o que o
+  motor do cliente consegue produzir. Recusa com 400
+  `{ error: "partida_incoerente", motivo }` e não grava nada:
+
+  | Regra | Checagem | Motivo |
+  |---|---|---|
+  | 1. Contagem | `hits`, `misses`, `expired` inteiros ≥ 0; `hits+misses+expired > 0`; `hits ≤ 20000` | `contagem_vazia`, `hits_acima_do_limite` |
+  | 2. Score × acertos | `50×hits ≤ score ≤ 300×hits` (só existem janelas 300/100/50) | `score_fora_da_faixa` |
+  | 3. Acerto | `\|accuracy − 100×hits/(hits+misses+expired)\| ≤ 2` (arredondamento) | `accuracy_inconsistente` |
+  | 4. Vidas | `misses+expired ≤ 5 + floor(hits/20) + 1` (5 iniciais, 1 por faixa de 20, +1 de tolerância) | `vidas_excedidas` |
+  | 5. Duração | `durationMs ≥ hits×60` (~1 acerto/segundo; abaixo é script) | `duracao_curta` |
+  | 6. APM | `\|apm − 60×hits/(durationMs/1000)\| ≤ max(5, 8% de apm)` | `apm_inconsistente` |
+  | 7. Telemetria | `intervalos.length ≥ hits−5` e média ≥ 55 ms; `distancias.length ≥ hits−6` e média ≥ `0,08×diagonal`; `800 ≤ diagonal ≤ 4000` | `telemetria_intervalos`, `telemetria_distancias`, `telemetria_diagonal` |
+  | 8. Viewport | `w ≥ 640` e `h ≥ 360` | `viewport_pequeno` |
+
+  A ordem é a da tabela (duração antes do APM): com `apm ≤ 600` uma rodada curta
+  demais também estouraria o APM, e `duracao_curta` diz o que aconteceu. As regras
+  são consistência interna do resumo — o servidor continua sem reexecutar a
+  partida (ver limites abaixo). `viewport` e `telemetria` são opcionais no
+  contrato: quando ausentes, só as regras 1–6 valem; quando presentes, valem
+  integralmente. Como as séries têm teto de 400 amostras e precisam cobrir
+  `hits−5`, a telemetria só é verificável em rodadas de até ~405 acertos; acima
+  disso o cliente não a envia.
 - Ranking = **um registro por jogador** (o melhor score dele no escopo),
   ordenado por `score` desc e `created_at` asc (`DISTINCT ON (user_id)` em
   subconsulta). `name` usa `users.display_name` com fallback para a parte local
@@ -69,10 +95,17 @@ Persiste em
 Loop, canvas, som e score são do cliente. No fluxo normal, um POST autenticado
 recebe o resumo ao final; visitante não envia. Não há polling da rodada,
 WebSocket, cron ou escrita por frame; GET de ranking é leitura por demanda.
-Retry manual pode repetir o POST. Recusa por corte não escreve no banco.
+Retry manual pode repetir o POST. Recusa por corte não escreve no banco. `hits`,
+`misses`, `expired`, `viewport` e `telemetria` **não são persistidos**: existem só
+para a checagem de coerência, que é descartada depois da validação — por isso não
+há coluna nem migration.
 
-Limitação: como o score nasce no cliente, o servidor valida faixa e recalcula a
-nota, mas não reexecuta a partida; não existe anti-cheat. O ranking é de treino/vaidade — não distribui
+Limitação: como o score nasce no cliente, o servidor valida faixa, recusa resumo
+incoerente e recalcula a nota, mas não reexecuta a partida. A coerência pega
+payload grosseiro (score incompatível com os acertos, APM, duração ou vidas
+impossíveis, telemetria de janela minimizada, viewport pequeno); não é prova
+contra quem fabrica um resumo que fecha internamente — não existe anti-cheat
+forte. O ranking é de treino/vaidade — não distribui
 EA, MC, prêmio ou classificação de torneio. Verificação:
 [aim-ranking.test.ts](../../../test/aim-ranking.test.ts) em
 [ambiente isolado](../../../../README.md#testes-da-api); não homologa

@@ -8,6 +8,27 @@
 
 export type AimMode = 'flick' | 'track' | 'precision';
 
+/**
+ * Resolução **lógica** fixa do campo. O canvas pode ser desenhado em qualquer
+ * tamanho CSS (letterbox 16:9), mas o motor, os raios e as distâncias vivem
+ * sempre em 1280×720: encolher a janela não torna os alvos relativamente
+ * maiores nem mais fáceis.
+ */
+export const AIM_LARGURA_LOGICA = 1280;
+export const AIM_ALTURA_LOGICA = 720;
+export const AIM_DIAGONAL_LOGICA = Math.round(Math.hypot(AIM_LARGURA_LOGICA, AIM_ALTURA_LOGICA));
+/** Teto de amostras de telemetria por rodada; a mais antiga cai primeiro. */
+export const AIM_TELEMETRIA_MAX = 400;
+
+export interface AimTelemetry {
+  /** ms entre acertos consecutivos (o primeiro acerto não entra). */
+  intervalos: number[];
+  /** Distância em px lógicos entre o alvo anterior e o acertado. */
+  distancias: number[];
+  lastHitAt: number | null;
+  lastHitPoint: { x: number; y: number } | null;
+}
+
 export interface Target {
   id: number;
   x: number;
@@ -26,14 +47,14 @@ export interface Target {
 
 export interface AimConfig {
   mode: AimMode;
-  width: number;
-  height: number;
   maxLives?: number;
 }
 
 export interface AimState {
   mode: AimMode;
+  /** Sempre `AIM_LARGURA_LOGICA`; não acompanha o tamanho da janela. */
   width: number;
+  /** Sempre `AIM_ALTURA_LOGICA`; não acompanha o tamanho da janela. */
   height: number;
   lives: number;
   maxLives: number;
@@ -52,6 +73,7 @@ export interface AimState {
   reactionTotal: number; // soma dos tempos de reação dos alvos acertados
   lastEvents: AimEvent[];
   difficulty: number; // 0..1
+  telemetry: AimTelemetry;
 }
 
 export interface AimEvent {
@@ -101,8 +123,8 @@ export function difficultyAt(state: AimState): number {
 export function createAimState(config: AimConfig): AimState {
   return {
     mode: config.mode,
-    width: config.width,
-    height: config.height,
+    width: AIM_LARGURA_LOGICA,
+    height: AIM_ALTURA_LOGICA,
     maxLives: config.maxLives ?? 5,
     lives: config.maxLives ?? 5,
     lastSpawn: null,
@@ -120,7 +142,12 @@ export function createAimState(config: AimConfig): AimState {
     reactionTotal: 0,
     lastEvents: [],
     difficulty: 0,
+    telemetry: emptyTelemetry(),
   };
+}
+
+function emptyTelemetry(): AimTelemetry {
+  return { intervalos: [], distancias: [], lastHitAt: null, lastHitPoint: null };
 }
 
 export function startAim(state: AimState, now: number, seed = 0): AimState {
@@ -140,6 +167,7 @@ export function startAim(state: AimState, now: number, seed = 0): AimState {
   state.difficulty = 0;
   state.spawnCooldown = 0;
   state.nextId = 1;
+  state.telemetry = emptyTelemetry();
   // Alvo inicial já visível: a primeira ação acontece em <1s.
   spawnTarget(state, now);
   state.spawnCooldown = MODE_TUNING[state.mode].spawnGap;
@@ -312,6 +340,26 @@ export function timingWindow(target: Target, now: number): 300 | 100 | 50 {
 
 // Arrasto não é uma via de pontuação. Somente hitTest em pointerdown.
 
+/** Amostra com teto: descarta a mais antiga em vez de crescer sem limite. */
+function pushSample(samples: number[], value: number): void {
+  samples.push(value);
+  if (samples.length > AIM_TELEMETRIA_MAX) samples.shift();
+}
+
+/** Intervalo desde o acerto anterior e distância entre os alvos acertados. */
+function recordHitTelemetry(state: AimState, target: Target, now: number): void {
+  const telemetry = state.telemetry;
+  if (telemetry.lastHitAt !== null) pushSample(telemetry.intervalos, Math.round(now - telemetry.lastHitAt));
+  if (telemetry.lastHitPoint) {
+    pushSample(
+      telemetry.distancias,
+      Math.round(Math.hypot(target.x - telemetry.lastHitPoint.x, target.y - telemetry.lastHitPoint.y)),
+    );
+  }
+  telemetry.lastHitAt = now;
+  telemetry.lastHitPoint = { x: target.x, y: target.y };
+}
+
 /** Registra um clique nas coordenadas do canvas. */
 export function hitTest(state: AimState, x: number, y: number, now: number): HitResult {
   if (!state.running) return { hit: false, points: 0 };
@@ -331,6 +379,7 @@ export function hitTest(state: AimState, x: number, y: number, now: number): Hit
       target.hitAt = now;
       target.hitWindow = timingWindow(target, now);
       target.hitLevel = levelOf(state);
+      recordHitTelemetry(state, target, now);
       pushEvent(state, { kind: 'hit', x, y, value: points, window: target.hitWindow, level: target.hitLevel, at: now });
       return { hit: true, points, target };
     }
@@ -357,7 +406,7 @@ export function aimsPerMinute(state: AimState): number {
   return Math.round((state.hits / elapsed) * 60000);
 }
 
-/** Tempo efetivamente jogado em ms; a pausa da aba desloca startedAt. */
+/** Tempo efetivamente jogado em ms, do `startAim` até o último `tick`/clique. */
 export function elapsed(state: AimState): number {
   return Math.max(0, state.now - state.startedAt);
 }

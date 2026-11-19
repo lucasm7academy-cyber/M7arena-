@@ -37,7 +37,8 @@ aimRouter.get("/leaderboard", async (req, res) => {
 });
 
 // POST /api/aim/scores — autenticado. A nota é recalculada aqui; a do cliente
-// é ignorada. Payload inválido responde 400 { error: "dados_invalidos" }.
+// é ignorada. Payload inválido responde 400 { error: "dados_invalidos" } e
+// partida que não fecha responde 400 { error: "partida_incoerente", motivo }.
 aimRouter.post("/scores", async (req, res) => {
   try {
     const user = await getAuthUser(req);
@@ -48,6 +49,9 @@ aimRouter.post("/scores", async (req, res) => {
     return res.json({ ok: true, saved, row, position });
   } catch (error: any) {
     if (error instanceof ErroAim) {
+      if (error.motivo) {
+        return res.status(400).json({ error: error.code, motivo: error.motivo });
+      }
       return res.status(400).json({ error: error.code });
     }
     return res.status(500).json({ error: error?.message || "Erro ao registrar o score" });

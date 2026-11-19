@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
+  AIM_ALTURA_LOGICA,
+  AIM_DIAGONAL_LOGICA,
+  AIM_LARGURA_LOGICA,
   accuracy,
   aimsPerMinute,
   averageReaction,
@@ -48,6 +51,28 @@ export interface AimRoundResult {
   reaction: number;
   durationMs: number;
   grade: RankGrade;
+  /** `true` quando a rodada morreu por a aba ir para segundo plano. */
+  interrompida: boolean;
+}
+
+/** Tamanho do canvas em CSS px no início da rodada + DPR efetivo do backbuffer. */
+export interface AimViewport {
+  w: number;
+  h: number;
+  dpr: number;
+}
+
+/** Amostras cruas enviadas junto da nota; o servidor decide o uso. */
+export interface AimRoundTelemetry {
+  hits: number;
+  misses: number;
+  expired: number;
+  viewport: AimViewport;
+  telemetria: {
+    intervalos: number[];
+    distancias: number[];
+    diagonal: number;
+  };
 }
 
 export type AimSubmitStatus = 'idle' | 'skipped' | 'sending' | 'saved' | 'error';
@@ -67,6 +92,7 @@ interface UseAimGameOptions {
 }
 
 const HUD_INTERVAL_MS = 240;
+const MAX_DPR = 2.5;
 
 function hudFrom(state: AimState): AimHud {
   return {
@@ -84,33 +110,26 @@ function hudFrom(state: AimState): AimHud {
   };
 }
 
-/** Empurra o relógio do motor: usado para pausar quando a aba fica escondida. */
-function shiftClock(state: AimState, deltaMs: number): void {
-  if (deltaMs <= 0) return;
-  state.startedAt += deltaMs;
-  state.now += deltaMs;
-  for (const target of state.targets) {
-    target.born += deltaMs;
-    if (target.hitAt !== undefined && target.hitAt > 0) target.hitAt += deltaMs;
-  }
-  for (const event of state.lastEvents) event.at += deltaMs;
+function currentDpr(): number {
+  return Math.min(MAX_DPR, window.devicePixelRatio || 1);
 }
 
 /**
  * Dono do ciclo de vida da rodada: estado do motor em `ref`, loop de
- * `requestAnimationFrame`, canvas responsivo (devicePixelRatio), HUD a ~4 Hz e
- * envio da nota ao servidor. O React só re-renderiza em eventos.
+ * `requestAnimationFrame`, canvas letterbox (resolução lógica fixa + DPR), HUD
+ * a ~4 Hz e envio da nota ao servidor. O React só re-renderiza em eventos.
  */
 export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   const { muted, toggleMuted, unlock, processEvents } = useAimSound();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<AimState>(
-    createAimState({ mode, width: 960, height: 540 }),
+    createAimState({ mode }),
   );
   const [pointer] = useState(createAimPointer);
   const pointerRef = useRef<AimPointer>(pointer);
   const lastHudRef = useRef(0);
-  const pausedAtRef = useRef(0);
+  const viewportRef = useRef<AimViewport | null>(null);
+  const telemetryRef = useRef<AimRoundTelemetry | null>(null);
   const resultRef = useRef<AimRoundResult | null>(null);
   const canSubmitRef = useRef(canSubmit);
   const onSavedRef = useRef(onSaved);
@@ -140,31 +159,23 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     [],
   );
 
-  /** Ajusta o bitmap do canvas ao tamanho real (CSS px × DPR) e ao estado do motor. */
+  /**
+   * Ajusta apenas o bitmap do canvas (CSS px × DPR). O estado do motor continua
+   * em 1280×720 lógicos: o canvas é um letterbox 16:9, então a escala é única.
+   */
   const syncSize = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
 
-    const width = Math.max(1, Math.round(rect.width));
-    const height = Math.max(1, Math.round(rect.height));
-    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-    const pixelWidth = Math.round(width * dpr);
-    const pixelHeight = Math.round(height * dpr);
+    const dpr = currentDpr();
+    const pixelWidth = Math.round(rect.width * dpr);
+    const pixelHeight = Math.round(rect.height * dpr);
 
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
-    }
-
-    const state = stateRef.current;
-    state.width = width;
-    state.height = height;
-    for (const target of state.targets) {
-      const pad = target.r + 4;
-      target.x = Math.min(Math.max(target.x, pad), Math.max(pad, width - pad));
-      target.y = Math.min(Math.max(target.y, pad), Math.max(pad, height - pad));
     }
   }, []);
 
@@ -174,7 +185,8 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const state = stateRef.current;
-    const scale = canvas.width / Math.max(1, state.width);
+    // O elemento é 16:9; a largura em px do backbuffer cobre os 1280 lógicos.
+    const scale = canvas.width / AIM_LARGURA_LOGICA;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     drawAimScene(ctx, state, now, pointerRef.current);
     processEvents(state.lastEvents, now);
@@ -196,14 +208,19 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
 
     if (mountedRef.current) setSubmit({ status: 'sending', position: null, message: null });
     try {
-      const response = await api.aim.submitScore({
+      // O SDK declara os campos extras da rodada; a interseção local mantém o
+      // formato do cliente mesmo se o tipo do método ficar para trás.
+      const telemetry = telemetryRef.current;
+      const body: Parameters<typeof api.aim.submitScore>[0] & Partial<AimRoundTelemetry> = {
         mode: round.mode,
         score: round.score,
         accuracy: Math.round(round.accuracy * 10) / 10,
         apm: round.apm,
         combo: 0, // Campo legado do contrato HTTP; combo não existe no jogo.
         durationMs: round.durationMs,
-      });
+        ...(telemetry ?? {}),
+      };
+      const response = await api.aim.submitScore(body);
       if (!mountedRef.current) {
         // O envio já iniciado pode confirmar depois de voltar à vitrine.
         if (response?.ok) savedCallback?.(response);
@@ -243,9 +260,12 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     }
   }, []);
 
-  const finish = useCallback(() => {
+  const finish = useCallback((interrompida = false) => {
+    // Um único encerramento por rodada: morte natural e aba oculta não disputam o POST.
+    if (resultRef.current) return;
     const state = stateRef.current;
     const acc = accuracy(state);
+    const viewport = viewportRef.current ?? { w: AIM_LARGURA_LOGICA, h: AIM_ALTURA_LOGICA, dpr: currentDpr() };
     const round: AimRoundResult = {
       mode: state.mode,
       level: levelOf(state),
@@ -258,6 +278,18 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
       reaction: averageReaction(state),
       durationMs: Math.round(elapsed(state)),
       grade: gradeOf(acc, state.score),
+      interrompida,
+    };
+    telemetryRef.current = {
+      hits: state.hits,
+      misses: state.misses,
+      expired: state.expired,
+      viewport,
+      telemetria: {
+        intervalos: [...state.telemetry.intervalos],
+        distancias: [...state.telemetry.distancias],
+        diagonal: AIM_DIAGONAL_LOGICA,
+      },
     };
     resultRef.current = round;
     pointerRef.current.active = false;
@@ -277,7 +309,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const frame = (now: number) => {
       const state = stateRef.current;
       if (document.hidden) {
-        // Sem tick enquanto a aba está escondida: o relógio é corrigido no retorno.
+        // Aba oculta encerra a rodada no listener; até o cleanup, nada avança.
         last = now;
         raf = requestAnimationFrame(frame);
         return;
@@ -299,26 +331,27 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     return () => cancelAnimationFrame(raf);
   }, [phase, finish, paint, publishHud]);
 
-  /** Pausa de fato: ao voltar para a aba, desloca o relógio do motor. */
+  /**
+   * Aba oculta **encerra** a rodada (como morrer): minimizar para estudar o mapa
+   * de alvos não é jogo. O resultado fica marcado com `interrompida`.
+   */
   useEffect(() => {
     if (phase !== 'playing') return;
     const onVisibility = () => {
-      if (document.hidden) {
-        pointerRef.current.pressed = false;
-        pointerRef.current.trailCount = 0;
-        pausedAtRef.current = performance.now();
-        return;
-      }
-      const pausedAt = pausedAtRef.current;
-      pausedAtRef.current = 0;
-      if (!pausedAt) return;
-      shiftClock(stateRef.current, performance.now() - pausedAt);
+      if (!document.hidden) return;
+      const state = stateRef.current;
+      const pointer = pointerRef.current;
+      pointer.pressed = false;
+      pointer.trailCount = 0;
+      if (!state.running) return;
+      state.running = false;
+      finish(true);
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [phase]);
+  }, [phase, finish]);
 
-  /** Canvas responsivo: mede no mount, em cada resize real e a cada rodada. */
+  /** Letterbox e backbuffer: mede o canvas no mount, em cada resize real e a cada rodada. */
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -337,11 +370,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   useEffect(() => {
     const state = stateRef.current;
     if (state.running) return;
-    stateRef.current = createAimState({
-      mode,
-      width: state.width,
-      height: state.height,
-    });
+    stateRef.current = createAimState({ mode });
     setPhase('idle');
     setResult(null);
     resultRef.current = null;
@@ -355,6 +384,14 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const state = stateRef.current;
     state.mode = mode;
     startAim(state, performance.now());
+    // Tamanho do canvas em CSS no início: base para normalizar a rodada.
+    const rect = canvasRef.current?.getBoundingClientRect();
+    viewportRef.current = {
+      w: Math.max(1, Math.round(rect?.width ?? AIM_LARGURA_LOGICA)),
+      h: Math.max(1, Math.round(rect?.height ?? AIM_ALTURA_LOGICA)),
+      dpr: currentDpr(),
+    };
+    telemetryRef.current = null;
     pointerRef.current.active = false;
     pointerRef.current.pressed = false;
     pointerRef.current.trailCount = 0;
@@ -369,11 +406,8 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   const dismissResult = useCallback(() => {
     const state = stateRef.current;
     if (state.running) return;
-    stateRef.current = createAimState({
-      mode: state.mode,
-      width: state.width,
-      height: state.height,
-    });
+    stateRef.current = createAimState({ mode: state.mode });
+    telemetryRef.current = null;
     setPhase('idle');
     setResult(null);
     setSubmit({ status: 'idle', position: null, message: null });
@@ -400,6 +434,8 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
+      // Evento sintético (`dispatchEvent`) não é clique de gente: não pontua.
+      if (!event.isTrusted) return;
       const state = stateRef.current;
       const point = toArenaPoint(event);
       if (!point || !state.running || event.button !== 0 || !event.isPrimary) return;

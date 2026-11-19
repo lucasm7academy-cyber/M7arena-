@@ -5,8 +5,9 @@
  * (`features/aim/domain/engine.ts`) e desenha um frame. Quem chama é o loop do
  * `useAimGame`, uma vez por `requestAnimationFrame`.
  *
- * Coordenadas: as mesmas do estado (`state.width`/`state.height`, em px CSS); o
- * contexto já chega com a transformação de devicePixelRatio aplicada.
+ * Coordenadas: as mesmas do estado (`state.width`/`state.height`, sempre os
+ * 1280×720 lógicos, independentes da janela); o contexto já chega com a
+ * transformação de devicePixelRatio aplicada.
  */
 import type { AimEvent, AimState, Target } from '../domain/engine';
 import { levelOf } from '../domain/engine';

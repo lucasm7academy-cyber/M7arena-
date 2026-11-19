@@ -13,11 +13,11 @@ sem anúncio de poker.
 | Arquivo | Papel |
 |---|---|
 | [pages/TreinoMira.tsx](pages/TreinoMira.tsx) | Acesso de visitante, bloqueio por ponteiro (toque), barra, arena, início automático e resultado. Passa `flick` fixo ao hook. |
-| [domain/engine.ts](domain/engine.ts) | Motor puro mutável: spawn, vidas, nível, timing, dificuldade, métricas, nota local e semente de exemplo. Movimento/Precisão existem internamente, sem seletor na UI. |
-| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Estado em ref, loop RAF, medição do canvas, pausa de aba, HUD e envio da rodada. |
+| [domain/engine.ts](domain/engine.ts) | Motor puro mutável em resolução lógica fixa 1280×720: spawn, vidas, nível, timing, dificuldade, métricas, telemetria de acerto, nota local e semente de exemplo. Movimento/Precisão existem internamente, sem seletor na UI. |
+| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Estado em ref, loop RAF, canvas letterbox (lógico × DPR), encerramento ao ocultar a aba, HUD, telemetria e envio da rodada. |
 | [hooks/useAimSound.ts](hooks/useAimSound.ts) | Efeitos sintetizados de acerto/erro/nível; mute persistido, sem arquivos de áudio. |
 | [hooks/useAimPersonalScore.ts](hooks/useAimPersonalScore.ts) | Respostas de envio confirmadas em memória por usuário; sem persistência no navegador. |
-| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Área clicável e camadas de início/resultado. |
+| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Área clicável em letterbox 16:9 e camadas de início/resultado. |
 | [components/drawAim.ts](components/drawAim.ts) | Canvas 2D: alvos, burst, pontos, erros, banner de nível e rastro contínuo do cursor. Não conhece React. |
 | [components/AimRoomHeader.tsx](components/AimRoomHeader.tsx) | Voltar para Jogar, título textual “Treino de Mira” e HUD. |
 | [components/AimHud.tsx](components/AimHud.tsx) | Corações vermelhos, Nível/Pontos/Tempo e som. Sem combo/APM/acerto. |
@@ -52,16 +52,32 @@ sem anúncio de poker.
   tela de bloqueio. Autostart pode precisar do primeiro clique para desbloquear
   WebAudio; o jogo não espera pelo áudio.
 - `playing`: `startAim` e `tick` usam `performance.now()`. Somente pointerdown
-  primário chama `hitTest`, resolvendo no máximo um alvo por clique. Arrastar,
-  mover ou manter o botão pressionado não pontua. Rastro é apenas visual.
+  primário **e confiável** (`event.isTrusted`) chama `hitTest`: `dispatchEvent`
+  sintético não pontua, e cada clique resolve no máximo um alvo. Arrastar, mover
+  ou manter o botão pressionado não pontua. Rastro é apenas visual.
 - Vidas zeradas encerram a rodada; o hook captura resultado e, com sessão,
   envia `api.aim.submitScore`. Visitante não envia. Não há encerramento por
-  cronômetro no motor.
+  cronômetro no motor. **Ocultar a aba durante `playing` também encerra** a
+  rodada, marcada com `interrompida` (ver Regras do motor).
 - `finished`: resultado sobre a arena, com “Jogar de novo” como única ação
   principal. Falha no envio conserva retry inline; gravação exibe posição da API.
   `saved:false` não é erro: mostra “Fora do top 20 — a nota não entrou no ranking”.
   Não há mini ranking no card. Um envio já iniciado pode confirmar na memória
-  pessoal depois de sair da sala. Desmontar não envia rodada parcial.
+  pessoal depois de sair da sala. Desmontar não envia rodada parcial. Rodada
+  interrompida pela aba oculta mostra “Rodada encerrada: aba em segundo plano”
+  abaixo do título, sem mudar nota, cartão ou botões.
+
+## Campo e clique
+
+- O motor usa **1280×720 lógicos fixos** (`AIM_LARGURA_LOGICA`/`AIM_ALTURA_LOGICA`);
+  `state.width/height` não acompanham a janela. O canvas é dimensionado por CSS
+  para caber no contêiner mantendo 16:9 (letterbox, sem esticar) e o backbuffer
+  aplica DPR até 2.5. Janela de 1920 ou de 700px de largura mantém a mesma
+  dificuldade relativa: alvo, distâncias e raios são proporcionais ao campo.
+- Caminho do clique: `getBoundingClientRect` do próprio canvas (que já é 16:9) →
+  `(clientX - left) / rect.width × 1280` e o mesmo no eixo Y → `hitTest`. As
+  barras do letterbox não são canvas, então clique fora do campo não pontua nem
+  erra; DPR não entra no mapeamento porque só afeta o bitmap.
 
 ## Regras do motor
 
@@ -80,10 +96,16 @@ sem anúncio de poker.
   duração, intervalo de spawn, quantidade e velocidade, não a cor.
 - Spawn alterna distâncias próximas/longas, começando perto/perto/longe e
   convergindo para perto/longe entre níveis 20 e 60. Evita sobreposição e limita
-  as tentativas; sem posição livre, tenta em outro ciclo. Resize reposiciona
-  alvos na área clicável.
-- Esconder a aba pausa; o relógio é deslocado no retorno para excluir a pausa
-  de tempo jogado, expiração e duração enviada.
+  as tentativas; sem posição livre, tenta em outro ciclo. Redimensionar a janela
+  não move nem redimensiona alvos: o campo lógico é constante.
+- Esconder a aba durante a rodada **encerra como morte** (`finish(true)` no
+  hook), com `interrompida: true` no resultado. Minimizar para estudar o mapa
+  não é jogo; não há pausa com deslocamento de relógio.
+- Telemetria da rodada (máx. **400 amostras** por lista, descartando as mais
+  antigas): `intervalos` em ms entre acertos consecutivos (o primeiro não entra),
+  `distancias` em px lógicos entre o alvo anterior e o acertado, mais os
+  contadores `hits`/`misses`/`expired` e o `viewport` `{ w, h, dpr }` medido no
+  início em CSS px do canvas. Não altera pontuação, vidas ou nota.
 
 ## Apresentação e som
 
@@ -100,7 +122,7 @@ sem anúncio de poker.
   anéis/partículas na cor da faixa, **sem flash branco**. Erro/expiração mostra X,
   shake curto do campo e vermelho restrito à borda.
 - Cursor com path contínuo de curvas quadráticas, ring buffer de 16 amostras e
-  interpolação em saltos; clique não limpa o rastro. Saída/pausa/replay limpam.
+  interpolação em saltos; clique não limpa o rastro. Saída/aba oculta/replay limpam.
   Redução de movimento omite rastro/shake e simplifica burst/banner/confete.
 - Fundo oficial vem de LayoutWrapper; canvas limpa cada frame e escurece em
   preto a 22%, sem duplicar imagem/fundo. Palco fixo abaixo do header, sem portal;
@@ -140,8 +162,15 @@ sem anúncio de poker.
 - [SDK](../../lib/api.ts) `api.aim.leaderboard(mode, limit)` → `{ rows }`.
   Linha: `id`, `name`, `riotNick`, `riotTag`, `avatarUrl`, `mode`, `score`,
   `accuracy`, `apm`, `grade`, `at`. Campos Riot/avatar podem ser nulos.
-- `submitScore({ mode, score, accuracy, apm, combo: 0, durationMs })` →
-  `{ ok:true, saved, row, position }`. Só há inserção quando a rodada passa na
+- `submitScore({ mode, score, accuracy, apm, combo: 0, durationMs, hits, misses,
+  expired, viewport, telemetria })` → `{ ok:true, saved, row, position }`. O
+  corpo acrescenta a telemetria da rodada: `viewport` é o canvas em CSS px no
+  início e `telemetria` traz `intervalos`, `distancias` e `diagonal`
+  (`hypot(1280,720)` arredondada). O SDK já declara os campos extras; o hook
+  monta o corpo com o tipo do método intersectado com `AimRoundTelemetry`, sem
+  duplicar o contrato. `ApiAimScore`/`ApiAimSubmitResult` não mudam; a
+  leitura, a validação e a decisão de coerência são do servidor. Só há inserção
+  quando a rodada passa na
   regra de melhora/corte do top 20: jogador presente no top atual precisa
   superar seu score; fora dele, precisa alcançar o score do 20º (ou zero
   enquanto não há 20 jogadores). Sem melhora, `saved:false`, `row:null`, sem
@@ -176,8 +205,10 @@ sem anúncio de poker.
 - Login só é exigido pelo POST de score; o bloqueio por ponteiro é controle da
   página, não anti-cheat. GET do ranking continua público. Rodadas fora das
   faixas da API podem ser jogadas no motor, mas recusadas no envio.
-- React não renderiza por frame; ResizeObserver mede o canvas, com DPR até 2.5.
-  Sem resposta do ranking há exemplos; falha no envio não vira nota confirmada.
+- React não renderiza por frame; ResizeObserver do canvas aplica o letterbox
+  16:9 e mede o backbuffer, com DPR até 2.5. O campo lógico nunca muda de
+  tamanho. Sem resposta do ranking há exemplos; falha no envio não vira nota
+  confirmada.
 - **Custo de servidor:** loop, canvas, som e pontuação rodam inteiramente no
   cliente. O fluxo normal autenticado faz **um único POST no fim**; visitante
   não faz POST. Não há polling da rodada, WebSocket, cron ou escrita por frame.

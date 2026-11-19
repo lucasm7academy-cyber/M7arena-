@@ -1154,6 +1154,20 @@ export const api = {
       apm: number;
       combo: number;
       durationMs: number;
+      /**
+       * Contagem da rodada. O servidor exige as três (400 `partida_incoerente`
+       * sem elas) e confere score × acertos, acerto e APM contra elas.
+       */
+      hits?: number;
+      misses?: number;
+      expired?: number;
+      /** Campo de jogo; abaixo de 640×360 a partida é recusada. */
+      viewport?: { w: number; h: number; dpr?: number };
+      /**
+       * Telemetria opcional (até 400 amostras por série). `diagonal` é
+       * obrigatória quando o objeto é enviado.
+       */
+      telemetria?: { intervalos?: number[]; distancias?: number[]; diagonal: number };
     }) => api.post<ApiAimSubmitResult>("/aim/scores", data),
   },
 };
