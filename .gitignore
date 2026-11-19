@@ -48,3 +48,6 @@ desktop.ini
 .claude/
 .codex/
 .aider*
+
+# segredo de runtime do pgbouncer (gerado no host, nunca versionado)
+infra/userlist.txt

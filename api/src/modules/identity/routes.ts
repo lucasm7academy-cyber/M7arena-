@@ -4,11 +4,19 @@ import crypto from "crypto";
 import { eq, and, gt } from "drizzle-orm";
 import { db } from "../../db.js";
 import { users, userSessions, userRoles, userWallets } from "../../../../db/schema/identidade.js";
+import { consumir, liberar, chavePorIp } from "../../lib/rate-limit.js";
 
 export const authRouter = Router();
 export const termsRouter = Router();
 
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+
+/**
+ * Freios de automação (não são WAF): login 10/5min por IP e por e-mail;
+ * cadastro 5/hora por IP. Ajuste aqui se a operação pedir outro ritmo.
+ */
+const LIMITE_LOGIN = { janelaMs: 5 * 60 * 1000, max: 10 };
+const LIMITE_CADASTRO = { janelaMs: 60 * 60 * 1000, max: 5 };
 
 function setSessionCookie(res: any, token: string) {
   res.cookie("m7_session", token, {
@@ -60,6 +68,17 @@ authRouter.post("/login", async (req, res) => {
       return res.status(400).json({ error: "E-mail e senha são obrigatórios" });
     }
 
+    // Freio de força bruta: por IP e por e-mail, janela de 5 minutos.
+    const emailChave = `login:${String(email).toLowerCase().trim()}`;
+    const ipChave = chavePorIp(req);
+    for (const chave of [ipChave, emailChave]) {
+      const r = consumir(chave, LIMITE_LOGIN);
+      if (!r.permitido) {
+        res.setHeader("Retry-After", String(r.esperarSegundos));
+        return res.status(429).json({ error: "Muitas tentativas. Tente novamente em alguns minutos." });
+      }
+    }
+
     const [user] = await db
       .select()
       .from(users)
@@ -74,6 +93,9 @@ authRouter.post("/login", async (req, res) => {
     if (!isValid) {
       return res.status(401).json({ error: "Credenciais inválidas" });
     }
+
+    // Login correto zera o balde daquele e-mail (não pune quem acertou).
+    liberar(emailChave);
 
     // Criar token e sessão no DB
     const sessionToken = crypto.randomBytes(32).toString("hex");
@@ -111,6 +133,13 @@ authRouter.post("/register", async (req, res) => {
     const { email, password, displayName } = req.body;
     if (!email || !password || !displayName) {
       return res.status(400).json({ error: "E-mail, senha e nome de exibição são obrigatórios" });
+    }
+
+    // Cadastro em massa é o abuso mais caro (banco + e-mail): freio por IP.
+    const r = consumir(`cadastro:${chavePorIp(req)}`, LIMITE_CADASTRO);
+    if (!r.permitido) {
+      res.setHeader("Retry-After", String(r.esperarSegundos));
+      return res.status(429).json({ error: "Muitas contas criadas deste acesso. Tente mais tarde." });
     }
 
     const existing = await db

@@ -63,7 +63,9 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json({ limit: "10mb" }));
+// `inflate: false` fecha a porta do DoS por corpo comprimido (bomb); corpo
+// gzipado não é usado por nenhum cliente deste app.
+app.use(express.json({ limit: "10mb", inflate: false }));
 app.use(express.raw({ type: ["image/*", "application/octet-stream"], limit: "10mb" }));
 app.use(cookieParser());
 
