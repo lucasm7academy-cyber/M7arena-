@@ -129,7 +129,32 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
 
   /* ---------------- buy-in ---------------- */
 
+  // Espelho local para revisar a mesa sem API/sessão: `?demo=1` só existe em
+  // build de desenvolvimento; em produção a flag é ignorada.
+  const demoRef = useRef(
+    (import.meta as any).env?.DEV === true &&
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demo') === '1',
+  );
+
   useEffect(() => {
+    if (demoRef.current) {
+      setEa(buyIn);
+      setSessaoId('demo');
+      setMensagem(null);
+      // Mesa de revisão: mesmo stack do buy-in, sem passar pelo servidor.
+      gravar(startHand(createTable({
+        heroName: nomeHeroi,
+        heroAvatar: iniciaisHeroi,
+        bots,
+        stack: buyIn === 0 ? bb * 100 : buyIn,
+        sb,
+        bb,
+      })));
+      setFase('mesa');
+      return;
+    }
+
     if (!user) {
       setFase('login');
       return;
@@ -279,6 +304,13 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
     const estado = estadoRef.current;
     const heroi = estado?.seats.find((s) => s.isHero);
     const stack = Math.max(0, Math.round(heroi?.stack ?? 0));
+
+    // Modo demo: não há sessão no servidor para fechar.
+    if (sessaoId === 'demo') {
+      setSessaoId(null);
+      setFase('login');
+      return { ok: true, payout: stack };
+    }
 
     sacandoRef.current = true;
     setSacando(true);

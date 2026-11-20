@@ -9,14 +9,14 @@
 export type AimMode = 'flick' | 'track' | 'precision';
 
 /**
- * Resolução **lógica** fixa do campo. O canvas pode ser desenhado em qualquer
- * tamanho CSS (letterbox 16:9), mas o motor, os raios e as distâncias vivem
- * sempre em 1280×720: encolher a janela não torna os alvos relativamente
- * maiores nem mais fáceis.
+ * Campo de **referência** 1280×720: fixa a dificuldade relativa. O estado usa o
+ * tamanho real do canvas e `escalaDoCampo` corrige raio, velocidade e margens —
+ * sem letterbox, janela maior não deixa o jogo mais fácil.
  */
 export const AIM_LARGURA_LOGICA = 1280;
 export const AIM_ALTURA_LOGICA = 720;
-export const AIM_DIAGONAL_LOGICA = Math.round(Math.hypot(AIM_LARGURA_LOGICA, AIM_ALTURA_LOGICA));
+/** Diagonal de referência do campo (≈ `hypot(1280, 720)`). */
+export const AIM_DIAGONAL_LOGICA = 1468;
 /** Teto de amostras de telemetria por rodada; a mais antiga cai primeiro. */
 export const AIM_TELEMETRIA_MAX = 400;
 
@@ -52,9 +52,9 @@ export interface AimConfig {
 
 export interface AimState {
   mode: AimMode;
-  /** Sempre `AIM_LARGURA_LOGICA`; não acompanha o tamanho da janela. */
+  /** Largura real do canvas em px CSS; muda com a janela. */
   width: number;
-  /** Sempre `AIM_ALTURA_LOGICA`; não acompanha o tamanho da janela. */
+  /** Altura real do canvas em px CSS; muda com a janela. */
   height: number;
   lives: number;
   maxLives: number;
@@ -189,16 +189,29 @@ export function levelOf(state: AimState): number {
   return state.nextId - 1;
 }
 
+/**
+ * Escala do campo real em relação ao 1280×720 de referência.
+ * Raio, velocidade e margens acompanham: a dificuldade **relativa** é a mesma
+ * em qualquer janela, sem letterbox nem faixas mortas. As distâncias de spawn
+ * já são frações da diagonal, então não precisam de escala.
+ */
+export function escalaDoCampo(state: AimState): number {
+  const diagonal = Math.hypot(state.width, state.height);
+  return Math.min(2.2, Math.max(0.45, diagonal / AIM_DIAGONAL_LOGICA));
+}
+
 export function spawnTarget(state: AimState, now: number): Target | null {
   if (state.targets.filter((t) => t.hitAt === undefined).length >= maxTargets(state)) return null;
   const tuning = MODE_TUNING[state.mode];
   const d = state.difficulty;
+  const scale = escalaDoCampo(state);
   const level = state.nextId;
   const shrink = Math.min(1, Math.max(0, (level - 100) / 80));
-  const r = Math.max(4, Math.min(Math.round(lerp(tuning.startRadius, tuning.endRadius, shrink)), state.width / 2 - 4, state.height / 2 - 4));
+  const r = Math.max(4, Math.min(Math.round(lerp(tuning.startRadius, tuning.endRadius, shrink) * scale), state.width / 2 - 4, state.height / 2 - 4));
   const life = Math.round(lerp(tuning.startLife, tuning.endLife, d));
-  const padX = Math.min(r + 12, state.width / 2);
-  const padY = Math.min(r + 12, state.height / 2);
+  const pad = Math.round(12 * scale);
+  const padX = Math.min(r + pad, state.width / 2);
+  const padY = Math.min(r + pad, state.height / 2);
   const previous = state.lastSpawn;
   // Primeiro perto/perto/longe; entre 20 e 60 a sequência converge para perto/longe.
   // Só spawns aceitos avançam a sequência, nunca tentativas bloqueadas.
@@ -240,14 +253,14 @@ export function spawnTarget(state: AimState, now: number): Target | null {
     y,
     r,
     r0: r,
-    rMin: tuning.endRadius,
+    rMin: Math.round(tuning.endRadius * scale),
     born: now,
     life,
     vx: 0,
     vy: 0,
   };
   if (tuning.moving) {
-    const speed = lerp(24, 105, d); // px/s
+    const speed = lerp(24, 105, d) * scale; // px/s
     const angle = Math.random() * Math.PI * 2;
     target.vx = Math.cos(angle) * speed;
     target.vy = Math.sin(angle) * speed;

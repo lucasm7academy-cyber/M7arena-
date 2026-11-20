@@ -13,11 +13,11 @@ sem anúncio de poker.
 | Arquivo | Papel |
 |---|---|
 | [pages/TreinoMira.tsx](pages/TreinoMira.tsx) | Acesso de visitante, bloqueio por ponteiro (toque), barra, arena, início automático e resultado. Passa `flick` fixo ao hook. |
-| [domain/engine.ts](domain/engine.ts) | Motor puro mutável em resolução lógica fixa 1280×720: spawn, vidas, nível, timing, dificuldade, métricas, telemetria de acerto, nota local e semente de exemplo. Movimento/Precisão existem internamente, sem seletor na UI. |
-| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Estado em ref, loop RAF, canvas letterbox (lógico × DPR), encerramento ao ocultar a aba, HUD, telemetria e envio da rodada. |
+| [domain/engine.ts](domain/engine.ts) | Motor puro mutável em campo de referência 1280×720: spawn, escala por diagonal, vidas, nível, timing, dificuldade, métricas, telemetria de acerto, nota local e semente de exemplo. Movimento/Precisão existem internamente, sem seletor na UI. |
+| [hooks/useAimGame.ts](hooks/useAimGame.ts) | Estado em ref, loop RAF, medição do canvas (real × DPR), encerramento ao ocultar a aba, HUD, telemetria e envio da rodada. |
 | [hooks/useAimSound.ts](hooks/useAimSound.ts) | Efeitos sintetizados de acerto/erro/nível; mute persistido, sem arquivos de áudio. |
 | [hooks/useAimPersonalScore.ts](hooks/useAimPersonalScore.ts) | Respostas de envio confirmadas em memória por usuário; sem persistência no navegador. |
-| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Área clicável em letterbox 16:9 e camadas de início/resultado. |
+| [components/AimCanvas.tsx](components/AimCanvas.tsx) | Área clicável full-bleed (100% do palco, sem barras) e camadas de início/resultado. |
 | [components/drawAim.ts](components/drawAim.ts) | Canvas 2D: alvos, burst, pontos, erros, banner de nível e rastro contínuo do cursor. Não conhece React. |
 | [components/AimRoomHeader.tsx](components/AimRoomHeader.tsx) | Voltar para Jogar, título textual “Treino de Mira” e HUD. |
 | [components/AimHud.tsx](components/AimHud.tsx) | Corações vermelhos, Nível/Pontos/Tempo e som. Sem combo/APM/acerto. |
@@ -69,15 +69,19 @@ sem anúncio de poker.
 
 ## Campo e clique
 
-- O motor usa **1280×720 lógicos fixos** (`AIM_LARGURA_LOGICA`/`AIM_ALTURA_LOGICA`);
-  `state.width/height` não acompanham a janela. O canvas é dimensionado por CSS
-  para caber no contêiner mantendo 16:9 (letterbox, sem esticar) e o backbuffer
-  aplica DPR até 2.5. Janela de 1920 ou de 700px de largura mantém a mesma
-  dificuldade relativa: alvo, distâncias e raios são proporcionais ao campo.
-- Caminho do clique: `getBoundingClientRect` do próprio canvas (que já é 16:9) →
-  `(clientX - left) / rect.width × 1280` e o mesmo no eixo Y → `hitTest`. As
-  barras do letterbox não são canvas, então clique fora do campo não pontua nem
-  erra; DPR não entra no mapeamento porque só afeta o bitmap.
+- O canvas é **full-bleed**: ocupa 100% do palco (`flex-1 min-h-0`, sem aspect
+  ratio, sem barras e sem fundo próprio) e `state.width/height` são o tamanho
+  real em CSS px. O backbuffer aplica DPR até 2.5. A área de jogo se mistura com
+  o fundo da sala: nada de faixa/painel preto marcando onde é clicável.
+- Dificuldade relativa constante sem letterbox: `escalaDoCampo(state) =
+  hypot(width, height) / 1280×720 (1468)`, presa em `[0.45, 2.2]`, multiplica
+  raio inicial/final, velocidade do modo movimento e margem de spawn (`pad`);
+  as distâncias de spawn já são frações da diagonal real. Janela de 1920×900 ou
+  de 900×600 mantém a mesma proporção alvo/campo.
+- Caminho do clique: `getBoundingClientRect` do canvas (agora a área toda) →
+  `(clientX - left) / rect.width × state.width` e o mesmo no eixo Y → `hitTest`;
+  DPR não entra no mapeamento porque só afeta o bitmap. A mira segue o ponteiro
+  em qualquer ponto do campo e some só ao sair do canvas.
 
 ## Regras do motor
 
@@ -89,7 +93,8 @@ sem anúncio de poker.
 - Pontos por janela de vida do alvo: **300** antes de 40%, **100** de 40% até
   antes de 75%, **50** no restante. Score é a soma, sem combo ou bônus adicional.
   `hits`, `misses` e `expired` são separados; acerto percentual inclui os três.
-- Raio constante **até nível 100**, salvo ajuste para caber na área. Depois
+- Raio constante **até nível 100**, salvo ajuste para caber na área, e sempre
+  proporcional ao campo pela `escalaDoCampo`. Depois
   encolhe por `clamp((nível-100)/80,0,1)`, atingindo o raio final no nível 180.
   O anel de aproximação fecha durante a vida do alvo, sem encolher seu corpo.
 - Dificuldade usa score/tempo com smoothstep e filtro exponencial de 18s; governa
@@ -97,7 +102,8 @@ sem anúncio de poker.
 - Spawn alterna distâncias próximas/longas, começando perto/perto/longe e
   convergindo para perto/longe entre níveis 20 e 60. Evita sobreposição e limita
   as tentativas; sem posição livre, tenta em outro ciclo. Redimensionar a janela
-  não move nem redimensiona alvos: o campo lógico é constante.
+  atualiza o campo e só traz para dentro alvos que ficariam fora da área
+  clicável.
 - Esconder a aba durante a rodada **encerra como morte** (`finish(true)` no
   hook), com `interrompida: true` no resultado. Minimizar para estudar o mapa
   não é jogo; não há pausa com deslocamento de relógio.
@@ -124,9 +130,11 @@ sem anúncio de poker.
 - Cursor com path contínuo de curvas quadráticas, ring buffer de 16 amostras e
   interpolação em saltos; clique não limpa o rastro. Saída/aba oculta/replay limpam.
   Redução de movimento omite rastro/shake e simplifica burst/banner/confete.
-- Fundo oficial vem de LayoutWrapper; canvas limpa cada frame e escurece em
-  preto a 22%, sem duplicar imagem/fundo. Palco fixo abaixo do header, sem portal;
-  sidebar sobrepõe o campo sem redimensioná-lo.
+- Fundo oficial vem de LayoutWrapper; o canvas limpa cada frame e fica
+  **transparente** (sem fundo/painel próprio), sem duplicar imagem/fundo. Palco
+  fixo abaixo do header, sem portal; sidebar sobrepõe o campo sem
+  redimensioná-lo. O canvas ocupa a área toda: sem faixa preta marcando o clique
+  e sem barra de rolagem.
 - Som via AudioContext desbloqueado por gesto, com blips de acerto/erro e arpejo
   de nível, sem música. Mute persiste em `localStorage['m7:aim:muted']`.
   Falha de áudio/storage não impede jogar; desmontagem fecha o contexto.
@@ -165,8 +173,8 @@ sem anúncio de poker.
 - `submitScore({ mode, score, accuracy, apm, combo: 0, durationMs, hits, misses,
   expired, viewport, telemetria })` → `{ ok:true, saved, row, position }`. O
   corpo acrescenta a telemetria da rodada: `viewport` é o canvas em CSS px no
-  início e `telemetria` traz `intervalos`, `distancias` e `diagonal`
-  (`hypot(1280,720)` arredondada). O SDK já declara os campos extras; o hook
+  início e `telemetria` traz `intervalos`, `distancias` e `diagonal` (diagonal
+  real do canvas, `hypot(w, h)` arredondada). O SDK já declara os campos extras; o hook
   monta o corpo com o tipo do método intersectado com `AimRoundTelemetry`, sem
   duplicar o contrato. `ApiAimScore`/`ApiAimSubmitResult` não mudam; a
   leitura, a validação e a decisão de coerência são do servidor. Só há inserção
@@ -205,10 +213,9 @@ sem anúncio de poker.
 - Login só é exigido pelo POST de score; o bloqueio por ponteiro é controle da
   página, não anti-cheat. GET do ranking continua público. Rodadas fora das
   faixas da API podem ser jogadas no motor, mas recusadas no envio.
-- React não renderiza por frame; ResizeObserver do canvas aplica o letterbox
-  16:9 e mede o backbuffer, com DPR até 2.5. O campo lógico nunca muda de
-  tamanho. Sem resposta do ranking há exemplos; falha no envio não vira nota
-  confirmada.
+- React não renderiza por frame; ResizeObserver do canvas mede o campo real e o
+  backbuffer, com DPR até 2.5. Sem resposta do ranking há exemplos; falha no
+  envio não vira nota confirmada.
 - **Custo de servidor:** loop, canvas, som e pontuação rodam inteiramente no
   cliente. O fluxo normal autenticado faz **um único POST no fim**; visitante
   não faz POST. Não há polling da rodada, WebSocket, cron ou escrita por frame.

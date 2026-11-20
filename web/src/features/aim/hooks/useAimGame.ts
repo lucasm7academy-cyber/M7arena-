@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
   AIM_ALTURA_LOGICA,
-  AIM_DIAGONAL_LOGICA,
   AIM_LARGURA_LOGICA,
   accuracy,
   aimsPerMinute,
@@ -116,8 +115,8 @@ function currentDpr(): number {
 
 /**
  * Dono do ciclo de vida da rodada: estado do motor em `ref`, loop de
- * `requestAnimationFrame`, canvas letterbox (resolução lógica fixa + DPR), HUD
- * a ~4 Hz e envio da nota ao servidor. O React só re-renderiza em eventos.
+ * `requestAnimationFrame`, canvas full-bleed (campo real + DPR), HUD a ~4 Hz e
+ * envio da nota ao servidor. O React só re-renderiza em eventos.
  */
 export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   const { muted, toggleMuted, unlock, processEvents } = useAimSound();
@@ -160,8 +159,8 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
   );
 
   /**
-   * Ajusta apenas o bitmap do canvas (CSS px × DPR). O estado do motor continua
-   * em 1280×720 lógicos: o canvas é um letterbox 16:9, então a escala é única.
+   * Mede o canvas: o estado usa o tamanho real (px CSS) e o backbuffer aplica
+   * DPR. Alvo é reposicionado só para não ficar fora da área clicável.
    */
   const syncSize = useCallback(() => {
     const canvas = canvasRef.current;
@@ -169,13 +168,24 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
 
+    const width = Math.max(1, Math.round(rect.width));
+    const height = Math.max(1, Math.round(rect.height));
     const dpr = currentDpr();
-    const pixelWidth = Math.round(rect.width * dpr);
-    const pixelHeight = Math.round(rect.height * dpr);
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
 
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
+    }
+
+    const state = stateRef.current;
+    state.width = width;
+    state.height = height;
+    for (const target of state.targets) {
+      const pad = target.r + 4;
+      target.x = Math.min(Math.max(target.x, pad), Math.max(pad, width - pad));
+      target.y = Math.min(Math.max(target.y, pad), Math.max(pad, height - pad));
     }
   }, []);
 
@@ -185,8 +195,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const state = stateRef.current;
-    // O elemento é 16:9; a largura em px do backbuffer cobre os 1280 lógicos.
-    const scale = canvas.width / AIM_LARGURA_LOGICA;
+    const scale = canvas.width / Math.max(1, state.width);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     drawAimScene(ctx, state, now, pointerRef.current);
     processEvents(state.lastEvents, now);
@@ -288,7 +297,7 @@ export function useAimGame({ mode, canSubmit, onSaved }: UseAimGameOptions) {
       telemetria: {
         intervalos: [...state.telemetry.intervalos],
         distancias: [...state.telemetry.distancias],
-        diagonal: AIM_DIAGONAL_LOGICA,
+        diagonal: Math.round(Math.hypot(viewport.w, viewport.h)),
       },
     };
     resultRef.current = round;

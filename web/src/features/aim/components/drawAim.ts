@@ -5,9 +5,10 @@
  * (`features/aim/domain/engine.ts`) e desenha um frame. Quem chama é o loop do
  * `useAimGame`, uma vez por `requestAnimationFrame`.
  *
- * Coordenadas: as mesmas do estado (`state.width`/`state.height`, sempre os
- * 1280×720 lógicos, independentes da janela); o contexto já chega com a
- * transformação de devicePixelRatio aplicada.
+ * Coordenadas: as mesmas do estado (`state.width`/`state.height`, o tamanho real
+ * do canvas em px CSS); o contexto já chega com a transformação de
+ * devicePixelRatio aplicada. O canvas é transparente: não pinta fundo nem
+ * painel, para se misturar com a sala.
  */
 import type { AimEvent, AimState, Target } from '../domain/engine';
 import { levelOf } from '../domain/engine';
@@ -59,13 +60,6 @@ export function sampleAimPointer(pointer: AimPointer, now: number): void {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-function drawBackground(ctx: CanvasRenderingContext2D, state: AimState): void {
-  const { width: w, height: h } = state;
-  // O clearRect do frame preserva transparência: fundo oficial vem do Layout.
-  ctx.fillStyle = 'rgba(0,0,0,.22)';
-  ctx.fillRect(0, 0, w, h);
-}
 
 function drawTarget(ctx: CanvasRenderingContext2D, target: Target, now: number, color: string): void {
   const elapsed = now - target.born;
@@ -302,7 +296,6 @@ export function drawAimScene(
   pointer: AimPointer | null,
 ): void {
   ctx.clearRect(0, 0, state.width, state.height);
-  drawBackground(ctx, state);
   let error: AimEvent | undefined;
   let levelEvent: AimEvent | undefined;
   for (let i = state.lastEvents.length - 1; i >= 0 && (!error || !levelEvent); i--) {
