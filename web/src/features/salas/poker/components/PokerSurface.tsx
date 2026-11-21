@@ -1,11 +1,16 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { UserPlus } from 'lucide-react';
-import type { PokerState } from '../domain/engine';
+import type { PokerState, Seat } from '../domain/engine';
 import { formatChips } from '../domain/engine';
 import { PokerDealer } from './PokerDealer';
 import { PokerSeat } from './PokerSeat';
 import { PlayingCard, EmptyCardSlot } from './PlayingCard';
 import { EssenceIcon } from './EssenceIcon';
+
+/** Assento/estado como a tela desenha: o motor local não usa `ocultas`/`vazio`,
+ *  mas a mesa online (servidor) informa cartas fechadas e vagas livres. */
+export type SeatMesa = Seat & { ocultas?: boolean; vazio?: boolean };
+export type EstadoMesaVisivel = Omit<PokerState, 'seats'> & { seats: SeatMesa[] };
 
 // Geometria 6-max da referência do proprietário, sem tipos/utilitários externos.
 const RAIL = 'M 270 24 L 364 24 C 392 24, 398 92, 428 92 L 572 92 C 602 92, 608 24, 636 24 L 730 24 A 246 246 0 0 1 730 516 L 270 516 A 246 246 0 0 1 270 24 Z';
@@ -32,7 +37,7 @@ function BotaoVaga({ onClick, ariaLabel }: { onClick: () => void; ariaLabel: str
 }
 
 export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs }: {
-  state: PokerState; pot: number; heroIconId?: number; onEmptySeat: (index: number) => void;
+  state: EstadoMesaVisivel; pot: number; heroIconId?: number; onEmptySeat: (index: number) => void;
   heroAusente?: boolean; onHeroLeaveSeat?: () => void; onHeroSit?: () => void;
   /** Relógio do turno atual (ms do servidor), repassado ao assento da vez. */
   turnoRestanteMs?: number; turnoTotalMs?: number;
@@ -75,11 +80,17 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
         <div className="poker-seats">
           {Array.from({ length: 6 }, (_, index) => {
             const seat = state.seats[index];
+            // No servidor a vaga livre é um assento com `vazio: true` (os
+            // índices posicionam o dealer e o ator), então ela desenha o botão
+            // de entrar em vez do plaque vazio.
             return <div key={seat?.id ?? `empty-${index}`} className={`poker-seat-slot poker-seat-${index}`}>
-              {seat && seat.isHero && heroAusente && onHeroSit ? (
+              {!seat || seat.vazio ? (
+                <BotaoVaga onClick={() => onEmptySeat(index)} ariaLabel={`Assento ${index + 1} livre — sentar aqui`} />
+              ) : seat.isHero && heroAusente && onHeroSit ? (
                 <BotaoVaga onClick={onHeroSit} ariaLabel="Voltar para a sua vaga" />
-              ) : seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} turnoRestanteMs={state.actor === index ? turnoRestanteMs : null} turnoTotalMs={turnoTotalMs} /> :
-                <BotaoVaga onClick={() => onEmptySeat(index)} ariaLabel={`Assento ${index + 1} livre — sentar aqui`} />}
+              ) : (
+                <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} turnoRestanteMs={state.actor === index ? turnoRestanteMs : null} turnoTotalMs={turnoTotalMs} />
+              )}
             </div>;
           })}
         </div>

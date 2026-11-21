@@ -1,0 +1,745 @@
+// Mesa ONLINE da Sala M7: a tela desenha o estado do servidor.
+//
+// O motor local (`domain/engine.ts`) continua existindo só para a demo de
+// layout (`?demo=1`, DEV). Numa partida real, quem manda é `/ws/poker`:
+//   1. `api.poker.buyIn` debita o buy-in e abre a sessão (REST, autoridade);
+//   2. o socket abre com o cookie `m7_session` e assina a mesa;
+//   3. `poker_sit` senta o jogador (as fichas vêm da sessão já debitada);
+//   4. cada `poker_state` substitui o estado da tela — nunca há motor local;
+//   5. `poker_action` só transporta a intenção; o servidor valida e publica;
+//   6. ao sair, `poker_leave` libera a vaga e `api.poker.cashOut` devolve o
+//      stack à essência.
+//
+// O servidor só envia as cartas do próprio jogador e, no showdown, de quem não
+// foldou. Assento com cartas fechadas chega como `cards: []` + `temCartas:
+// true`; o mapeamento marca `ocultas` para o assento desenhar o verso.
+//
+// Reconexão: backoff de 1s, 2s, 4s… até 10s. Ao abrir de novo o socket, o
+// cliente reenvia `poker_subscribe` e, no primeiro estado, `poker_sit` — as
+// duas operações são idempotentes no servidor, então a vaga e o stack voltam.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../../../../contexts/AuthContext';
+import { api } from '../../../../lib/api';
+import { agoraServidor, registrarServerTime } from '../../../../lib/clockSync';
+import type {
+  Action,
+  Card,
+  LegalActions,
+  LogEntry,
+  PokerState,
+  Seat,
+  Street,
+} from '../domain/engine';
+import type { PokerRoom } from '../domain/lobby-data';
+
+export type PokerPhase = 'login' | 'carregando' | 'sem-saldo' | 'erro' | 'mesa';
+
+/** Duração de referência do turno (o servidor manda o fim exato em `turnEndsAt`). */
+export const TURNO_MS_ONLINE = 30_000;
+const RECONEXAO_BASE_MS = 1_000;
+const RECONEXAO_MAX_MS = 10_000;
+const AVISO_MS = 4_500;
+
+export interface ResultadoSaque {
+  ok: boolean;
+  payout: number;
+  /** Sessão já estava fechada no servidor (resposta perdida, cashout repetido). */
+  jaEncerrada?: boolean;
+}
+
+/** Assento como o servidor redige: sem `deck` e sem as cartas dos outros. */
+export interface AssentoOnline {
+  id: string;
+  name: string;
+  avatar: string;
+  tint: string;
+  stack: number;
+  bet: number;
+  total: number;
+  folded: boolean;
+  allIn: boolean;
+  hasActed: boolean;
+  lastAction?: string;
+  won?: number;
+  shown?: string;
+  cards: Card[];
+  temCartas: boolean;
+  vazio: boolean;
+  voce: boolean;
+}
+
+/** `poker_state` do servidor (uma redação por jogador). */
+export interface EstadoOnline {
+  tableId: string;
+  lugares: number;
+  pote: number;
+  turnEndsAt: number | null;
+  seats: AssentoOnline[];
+  board: Card[];
+  street: Street;
+  dealer: number;
+  actor: number;
+  toCall: number;
+  minRaiseTo: number;
+  maxRaiseTo: number;
+  sb: number;
+  bb: number;
+  handNo: number;
+  log: LogEntry[];
+  awards: { seatId: string; amount: number }[];
+  showdown: boolean;
+  message: string;
+}
+
+/** Estado que a tela desenha: vocabulário do motor + marcações da mesa online. */
+export type EstadoMesa = Omit<PokerState, 'seats'> & {
+  seats: (Seat & { ocultas?: boolean; vazio?: boolean })[];
+};
+
+export interface UsePokerOnline {
+  fase: PokerPhase;
+  mensagem: string | null;
+  /** Aviso passageiro do servidor (`poker_error`) para o console da mesa. */
+  aviso: string | null;
+  falta: number;
+  ea: number | null;
+  sessaoId: string | null;
+  estado: EstadoMesa | null;
+  heroi: Seat | null;
+  versao: number;
+  pote: number;
+  legal: LegalActions | null;
+  ehVezDoHeroi: boolean;
+  maoEncerrada: boolean;
+  emJogo: boolean;
+  /** Socket da mesa aberto e assinado. */
+  conectado: boolean;
+  /** Tempo restante do turno atual em ms (0 quando não há turno ativo). */
+  turnoRestanteMs: number;
+  turnoTotalMs: number;
+  sacando: boolean;
+  erroSaque: string | null;
+  agir: (acao: Action) => void;
+  sentar: () => void;
+  sair: () => Promise<ResultadoSaque>;
+  tentarDeNovo: () => void;
+}
+
+const MENSAGENS: Record<string, string> = {
+  saldo_insuficiente: 'Saldo de essência insuficiente para este buy-in.',
+  ea_insuficiente: 'Saldo de essência insuficiente para este buy-in.',
+  insuficiente: 'Saldo de essência insuficiente para este buy-in.',
+  nao_autenticado: 'Sua sessão expirou. Entre novamente para sentar na mesa.',
+  nao_autorizado: 'Sua sessão expirou. Entre novamente para sentar na mesa.',
+  mesa_cheia: 'Esta mesa lotou. Volte à lista e escolha outra sala.',
+  mesa_lotada: 'Esta mesa lotou. Volte à lista e escolha outra sala.',
+  mesa_invalida: 'Esta mesa não está mais disponível.',
+  mesa_nao_encontrada: 'Esta mesa não está mais disponível.',
+  sessao_ativa: 'Você já tem uma mesa aberta. Saia dela antes de entrar em outra.',
+  sessao_nao_encontrada: 'Sua sessão de mesa não existe mais. Entre de novo.',
+  sessao_invalida: 'Sua sessão de mesa não existe mais. Entre de novo.',
+  sessao_encerrada: 'Esta sessão de mesa já foi encerrada.',
+  sala_invalida: 'Esta mesa não está mais disponível.',
+  valor_invalido: 'O valor informado para esta mesa é inválido.',
+  dados_invalidos: 'O servidor recusou os dados da mesa. Tente de novo.',
+  falha_rede: 'Falha de conexão. Confira sua internet e tente de novo.',
+  senha_incorreta: 'Senha incorreta. Volte às mesas e tente novamente.',
+  senha_invalida: 'Senha incorreta. Volte às mesas e tente novamente.',
+};
+
+/** Erros do protocolo que aparecem no console da mesa sem derrubar a partida. */
+const MENSAGENS_SOCKET: Record<string, string> = {
+  fora_da_vez: 'Não é a sua vez nesta mesa.',
+  acao_invalida: 'Essa ação não vale agora. A mesa seguiu sem ela.',
+  valor_invalido: 'Valor de aposta fora do permitido. Ajuste o slider e tente de novo.',
+  sem_sessao: 'Sua sessão de mesa não existe mais. Saia e entre de novo.',
+  nao_sentado: 'Você não está sentado nesta mesa.',
+  nao_inscrito: 'Reconectando à mesa… tente de novo em instantes.',
+  rate_limited: 'Calma nas ações: aguarde um instante antes de agir de novo.',
+  mensagem_invalida: 'A mesa não entendeu a mensagem. Sua ação não foi aplicada.',
+  erro_interno: 'A mesa encontrou um problema. Tente a ação de novo.',
+  sem_fichas: 'Sem fichas nesta mesa. Saia para devolver o caixa à carteira.',
+};
+
+/** Falhas de assinatura/assento: não há mesa para desenhar, então vai à tela de erro. */
+const ERROS_FATAIS = new Set([
+  'mesa_cheia',
+  'mesa_lotada',
+  'mesa_invalida',
+  'mesa_nao_encontrada',
+  'sessao_nao_encontrada',
+  'sessao_invalida',
+  'sem_fichas',
+  'nao_autenticado',
+  'nao_autorizado',
+]);
+
+function codigoConhecido(codigo?: string): string | null {
+  if (!codigo) return null;
+  const chave = String(codigo).toLowerCase().trim();
+  if (MENSAGENS[chave]) return chave;
+  if (chave.includes('saldo') || chave.includes('funds')) return 'saldo_insuficiente';
+  return null;
+}
+
+function mensagemErro(codigo?: string): string {
+  const chave = codigoConhecido(codigo);
+  if (chave) return MENSAGENS[chave];
+  return 'Não foi possível completar a operação da mesa. Tente de novo.';
+}
+
+/**
+ * URL do socket da mesa. Em produção o nginx encaminha `/ws` no mesmo host; no
+ * `npm run dev` o realtime escuta em `:3001` (o Vite não faz proxy de `/ws`).
+ * `VITE_REALTIME_URL` permite apontar para outro host explicitamente.
+ */
+function urlDoSocket(tableId: string): string {
+  const env = (import.meta as any).env ?? {};
+  const override = typeof env.VITE_REALTIME_URL === 'string' ? env.VITE_REALTIME_URL.trim() : '';
+  const base =
+    override ||
+    (env.DEV === true && location.port !== '3001'
+      ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hostname}:3001`
+      : `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  return `${base.replace(/\/+$/, '')}/ws/poker?table=${encodeURIComponent(tableId)}`;
+}
+
+/** Converte a redação do servidor no vocabulário que PokerSurface/PokerSeat já usam. */
+export function paraEstadoMesa(bruto: EstadoOnline): EstadoMesa {
+  return {
+    seats: bruto.seats.map((assento) => {
+      const cartas = Array.isArray(assento.cards) ? assento.cards : [];
+      return {
+        id: assento.id,
+        name: assento.name,
+        avatar: assento.avatar,
+        tint: assento.tint,
+        isHero: assento.voce === true,
+        bot: false,
+        style: 'balanced',
+        stack: assento.stack,
+        bet: assento.bet,
+        total: assento.total,
+        cards: cartas,
+        // Cartas fechadas: o servidor manda o contador, não as cartas.
+        ocultas: assento.voce !== true && cartas.length === 0 && assento.temCartas === true,
+        vazio: assento.vazio === true,
+        folded: assento.folded,
+        allIn: assento.allIn,
+        hasActed: assento.hasActed,
+        lastAction: assento.lastAction,
+        won: assento.won,
+        shown: assento.shown,
+      };
+    }),
+    board: Array.isArray(bruto.board) ? bruto.board : [],
+    deck: [],
+    street: bruto.street,
+    dealer: bruto.dealer,
+    actor: bruto.actor,
+    toCall: bruto.toCall,
+    minRaiseTo: bruto.minRaiseTo,
+    maxRaiseTo: bruto.maxRaiseTo,
+    sb: bruto.sb,
+    bb: bruto.bb,
+    handNo: bruto.handNo,
+    log: Array.isArray(bruto.log) ? bruto.log : [],
+    awards: Array.isArray(bruto.awards) ? bruto.awards : [],
+    showdown: bruto.showdown === true,
+    message: bruto.message ?? '',
+  };
+}
+
+/**
+ * Ações legais do assento da vez, derivadas do estado do servidor com as mesmas
+ * fórmulas do motor (`legalActions`). O servidor continua validando tudo: isto
+ * só desabilita botões e limita o slider.
+ */
+function legalDoAssento(estado: EstadoMesa | null, ehVezDoHeroi: boolean): LegalActions | null {
+  if (!estado || !ehVezDoHeroi) return null;
+  const assento = estado.seats[estado.actor];
+  if (!assento) return null;
+  const toCall = Math.max(0, estado.toCall);
+  const callAmount = Math.min(toCall, assento.stack);
+  const maxRaiseTo = assento.bet + assento.stack;
+  // `estado.minRaiseTo` já vem do servidor; o piso `maxBet + bb` cobre rodadas
+  // em que a mesa ainda não recalculou o mínimo.
+  const minRaiseTo = Math.min(maxRaiseTo, Math.max(estado.minRaiseTo, assento.bet + toCall + estado.bb));
+  return {
+    canFold: true,
+    canCheck: toCall === 0,
+    callAmount,
+    minRaiseTo,
+    maxRaiseTo,
+    canRaise: assento.stack > callAmount,
+    allIn: assento.stack > 0,
+  };
+}
+
+function demoAtivo(): boolean {
+  return (
+    (import.meta as any).env?.DEV === true &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('demo') === '1'
+  );
+}
+
+export function usePokerOnline(room: PokerRoom, tableId: string, password?: string): UsePokerOnline {
+  const { user } = useAuth();
+  const { id: roomId, buyIn } = room;
+  const alvo = (tableId || roomId).trim();
+
+  const [fase, setFase] = useState<PokerPhase>('carregando');
+  const [mensagem, setMensagem] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [falta, setFalta] = useState(0);
+  const [ea, setEa] = useState<number | null>(null);
+  const [sessaoId, setSessaoId] = useState<string | null>(null);
+  const [estado, setEstado] = useState<EstadoMesa | null>(null);
+  const [versao, setVersao] = useState(0);
+  const [pote, setPote] = useState(0);
+  const [conectado, setConectado] = useState(false);
+  const [sacando, setSacando] = useState(false);
+  const [erroSaque, setErroSaque] = useState<string | null>(null);
+  const [turnoFim, setTurnoFim] = useState<number | null>(null);
+  const [turnoRestanteMs, setTurnoRestanteMs] = useState(0);
+  const [tentativa, setTentativa] = useState(0);
+
+  const estadoRef = useRef<EstadoMesa | null>(null);
+  const sessaoRef = useRef<string | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconexaoRef = useRef<number | null>(null);
+  const avisoTimerRef = useRef<number | null>(null);
+  const backoffRef = useRef(RECONEXAO_BASE_MS);
+  const bootKeyRef = useRef<string | null>(null);
+  const vivoRef = useRef(true);
+  const fechandoRef = useRef(false);
+  const sentouRef = useRef(false);
+  const sacandoRef = useRef(false);
+  const maoRef = useRef(-1);
+
+  const demo = useMemo(() => demoAtivo(), []);
+
+  const mostrarAviso = useCallback((texto: string) => {
+    setAviso(texto);
+    if (avisoTimerRef.current !== null) window.clearTimeout(avisoTimerRef.current);
+    avisoTimerRef.current = window.setTimeout(() => {
+      avisoTimerRef.current = null;
+      setAviso(null);
+    }, AVISO_MS);
+  }, []);
+
+  const enviarMensagem = useCallback((payload: unknown): boolean => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(payload));
+    return true;
+  }, []);
+
+  // Relógio único: `/api/health` devolve o `timestamp` do servidor (ISO). Sem
+  // ele, `agoraServidor()` cai no `Date.now()` local, sem quebrar a mesa.
+  const sincronizarRelogio = useCallback(async () => {
+    try {
+      const resposta = await api.get<{ timestamp?: string }>('/health');
+      const timestamp = resposta?.timestamp ? new Date(resposta.timestamp).getTime() : NaN;
+      if (Number.isFinite(timestamp)) registrarServerTime(timestamp);
+    } catch {
+      /* mantém o offset atual */
+    }
+  }, []);
+
+  /* ---------------- conexão + buy-in ---------------- */
+
+  useEffect(() => {
+    // A demo de layout não abre socket nem gasta buy-in: a tela usa o motor
+    // local por um caminho separado (usePokerRoom) e nem monta este hook.
+    if (demo) return;
+    if (!user) {
+      setFase('login');
+      return;
+    }
+
+    vivoRef.current = true;
+    fechandoRef.current = false;
+
+    const agendarReconexao = () => {
+      if (!vivoRef.current || reconexaoRef.current !== null) return;
+      const atraso = backoffRef.current;
+      backoffRef.current = Math.min(atraso * 2, RECONEXAO_MAX_MS);
+      reconexaoRef.current = window.setTimeout(() => {
+        reconexaoRef.current = null;
+        if (vivoRef.current) abrir();
+      }, atraso);
+    };
+
+    const tratarErro = (codigo: string) => {
+      const texto = MENSAGENS_SOCKET[codigo] ?? 'A mesa recusou a última mensagem. Tente de novo.';
+      if (ERROS_FATAIS.has(codigo)) {
+        setMensagem(MENSAGENS[codigo] ?? texto);
+        setFase('erro');
+        setConectado(false);
+        fechandoRef.current = true;
+        if (reconexaoRef.current !== null) {
+          window.clearTimeout(reconexaoRef.current);
+          reconexaoRef.current = null;
+        }
+        try {
+          wsRef.current?.close();
+        } catch {
+          /* socket já fechado */
+        }
+        wsRef.current = null;
+        return;
+      }
+      mostrarAviso(texto);
+    };
+
+    const receber = (evento: MessageEvent) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(String(evento.data));
+      } catch {
+        return; // mensagem não-JSON é ignorada
+      }
+
+      if (msg?.t === 'poker_state' && msg.state) {
+        const bruto = msg.state as EstadoOnline;
+        const mapeado = paraEstadoMesa(bruto);
+        estadoRef.current = mapeado;
+        setEstado(mapeado);
+        setPote(
+          typeof bruto.pote === 'number'
+            ? bruto.pote
+            : mapeado.seats.reduce((soma, assento) => soma + assento.total, 0),
+        );
+        setTurnoFim(typeof bruto.turnEndsAt === 'number' ? bruto.turnEndsAt : null);
+        setVersao((v) => v + 1);
+        setConectado(true);
+        setFase('mesa');
+
+        // Relógio: nova mão é o momento natural de remedir o offset.
+        if (bruto.handNo !== maoRef.current) {
+          maoRef.current = bruto.handNo;
+          void sincronizarRelogio();
+        }
+
+        // Só senta depois do primeiro estado: prova que `poker_subscribe` já
+        // foi processado (as duas mensagens são assíncronas no servidor).
+        if (!sentouRef.current) {
+          sentouRef.current = true;
+          enviarMensagem({ t: 'poker_sit' });
+        }
+        return;
+      }
+
+      if (msg?.t === 'poker_error') tratarErro(String(msg.erro ?? ''));
+    };
+
+    function abrir() {
+      if (!vivoRef.current) return;
+      fechandoRef.current = false;
+
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(urlDoSocket(alvo));
+      } catch {
+        agendarReconexao();
+        return;
+      }
+      wsRef.current = ws;
+      sentouRef.current = false;
+
+      ws.onopen = () => {
+        if (!vivoRef.current) {
+          try {
+            ws.close();
+          } catch {
+            /* já fechado */
+          }
+          return;
+        }
+        if (reconexaoRef.current !== null) {
+          window.clearTimeout(reconexaoRef.current);
+          reconexaoRef.current = null;
+        }
+        backoffRef.current = RECONEXAO_BASE_MS;
+        setConectado(true);
+        ws.send(JSON.stringify({ t: 'poker_subscribe', tableId: alvo }));
+      };
+
+      ws.onmessage = receber;
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) wsRef.current = null;
+        setConectado(false);
+        if (!vivoRef.current || fechandoRef.current) return;
+        // Queda no meio da mão: o estado da mesa continua na tela (congelado) e
+        // o backoff reconecta; ao reabrir, subscribe + sit restauram a vaga.
+        agendarReconexao();
+      };
+
+      ws.onerror = () => {
+        try {
+          ws.close();
+        } catch {
+          /* já fechado */
+        }
+      };
+    }
+
+    async function entrar() {
+      setFase('carregando');
+      setMensagem(null);
+      setFalta(0);
+      void sincronizarRelogio();
+
+      // Saldo primeiro: sem essência, a entrada é bloqueada com o valor que falta.
+      let saldo: number | null = null;
+      try {
+        const carteira = await api.wallet.balance();
+        saldo = typeof carteira?.ea === 'number' ? carteira.ea : null;
+        setEa(saldo);
+      } catch {
+        // Sem leitura do saldo seguimos para o buy-in: o servidor é a autoridade.
+      }
+
+      if (saldo !== null && saldo < buyIn) {
+        setFalta(buyIn - saldo);
+        setFase('sem-saldo');
+        return;
+      }
+
+      try {
+        const resposta = await api.poker.buyIn(roomId, buyIn, password);
+
+        // A tela saiu enquanto o POST corria: devolve o buy-in em vez de deixar
+        // a sessão aberta sem ninguém para fazer o cashout.
+        if (!vivoRef.current) {
+          if (resposta?.ok && resposta.sessionId) void api.poker.cashOut(resposta.sessionId, buyIn);
+          return;
+        }
+
+        if (!resposta?.ok || !resposta.sessionId) {
+          if (typeof resposta?.ea === 'number') {
+            setEa(resposta.ea);
+            setFalta(Math.max(0, buyIn - resposta.ea));
+          } else if (saldo !== null) {
+            setFalta(Math.max(0, buyIn - saldo));
+          }
+          setMensagem(mensagemErro(resposta?.erro));
+          setFase(
+            resposta?.erro === 'saldo_insuficiente' || resposta?.erro === 'ea_insuficiente'
+              ? 'sem-saldo'
+              : 'erro',
+          );
+          return;
+        }
+
+        sessaoRef.current = resposta.sessionId;
+        setSessaoId(resposta.sessionId);
+        if (typeof resposta.ea === 'number') setEa(resposta.ea);
+        abrir();
+      } catch (erro) {
+        const chave = codigoConhecido(erro instanceof Error ? erro.message : undefined);
+
+        if (chave === 'saldo_insuficiente') {
+          try {
+            const carteira = await api.wallet.balance();
+            const atual = typeof carteira?.ea === 'number' ? carteira.ea : null;
+            setEa(atual);
+            if (atual !== null) setFalta(Math.max(0, buyIn - atual));
+          } catch {
+            /* mantém a recusa do servidor */
+          }
+          setMensagem(MENSAGENS.saldo_insuficiente);
+          setFase('sem-saldo');
+          return;
+        }
+
+        setMensagem(erro instanceof TypeError ? MENSAGENS.falha_rede : mensagemErro(chave ?? undefined));
+        setFase('erro');
+      }
+    }
+
+    // A chave trava o buy-in repetido (StrictMode roda o efeito duas vezes).
+    // `tentativa` libera o botão "tentar de novo"; com sessão já aberta, o
+    // retry apenas reconecta o socket em vez de debitar outro buy-in.
+    const chave = `${user.id}:${alvo}:${password ?? ''}`;
+    if (bootKeyRef.current !== chave) {
+      bootKeyRef.current = chave;
+      sessaoRef.current = null;
+      setSessaoId(null);
+      void entrar();
+    } else if (sessaoRef.current) {
+      abrir();
+    }
+
+    return () => {
+      vivoRef.current = false;
+      fechandoRef.current = true;
+      if (reconexaoRef.current !== null) {
+        window.clearTimeout(reconexaoRef.current);
+        reconexaoRef.current = null;
+      }
+      if (avisoTimerRef.current !== null) {
+        window.clearTimeout(avisoTimerRef.current);
+        avisoTimerRef.current = null;
+      }
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          /* já fechado */
+        }
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, alvo, roomId, buyIn, password, tentativa, demo]);
+
+  /* ---------------- relógio do turno (hora do servidor) ---------------- */
+
+  useEffect(() => {
+    if (turnoFim === null) {
+      setTurnoRestanteMs(0);
+      return;
+    }
+    const tick = () => setTurnoRestanteMs(Math.max(0, turnoFim - agoraServidor()));
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [turnoFim]);
+
+  /* ---------------- ações ---------------- */
+
+  const agir = useCallback(
+    (acao: Action) => {
+      const atual = estadoRef.current;
+      if (!atual || atual.actor < 0 || !atual.seats[atual.actor]?.isHero) {
+        mostrarAviso('Não é a sua vez nesta mesa.');
+        return;
+      }
+      const enviado = enviarMensagem({
+        t: 'poker_action',
+        action:
+          typeof acao.amount === 'number'
+            ? { type: acao.type, amount: Math.round(acao.amount) }
+            : { type: acao.type },
+      });
+      if (!enviado) mostrarAviso('Conexão com a mesa caiu. Tentando reconectar…');
+    },
+    [enviarMensagem, mostrarAviso],
+  );
+
+  const sentar = useCallback(() => {
+    sentouRef.current = true;
+    if (!enviarMensagem({ t: 'poker_sit' })) {
+      mostrarAviso('Sem conexão com a mesa. Tentando reconectar…');
+    }
+  }, [enviarMensagem, mostrarAviso]);
+
+  const sair = useCallback(async (): Promise<ResultadoSaque> => {
+    if (!sessaoRef.current || sacandoRef.current) return { ok: false, payout: 0 };
+    const sessao = sessaoRef.current;
+
+    const atual = estadoRef.current;
+    const heroi = atual?.seats.find((assento) => assento.isHero);
+    // Sem nenhum estado recebido (buy-in feito, assinatura falhou) o caixa é o
+    // próprio buy-in; com estado, vale o stack do assento — 0 se ele não existe.
+    const stack = Math.max(0, Math.round(heroi?.stack ?? (atual ? 0 : buyIn)));
+
+    sacandoRef.current = true;
+    setSacando(true);
+    setErroSaque(null);
+
+    // 1) libera a vaga (o servidor folda se estiver no meio da mão);
+    // 2) devolve o stack da sessão para a essência;
+    // 3) fecha o socket. O `poker_leave` sai antes do cashout; com o socket já
+    //    caído, o servidor libera a vaga quando a mão termina.
+    enviarMensagem({ t: 'poker_leave' });
+    fechandoRef.current = true;
+
+    try {
+      const resposta = await api.poker.cashOut(sessao, stack);
+      if (!resposta?.ok) {
+        setErroSaque(mensagemErro(resposta?.erro));
+        return { ok: false, payout: 0 };
+      }
+      if (typeof resposta.ea === 'number') setEa(resposta.ea);
+      sessaoRef.current = null;
+      setSessaoId(null);
+      return { ok: true, payout: resposta.payout ?? stack };
+    } catch (erro) {
+      const chave = codigoConhecido(erro instanceof Error ? erro.message : undefined);
+
+      // Sessão já fechada no servidor (resposta perdida ou cashout repetido):
+      // nada foi creditado de novo, mas a mesa não pode continuar aberta aqui.
+      if (chave === 'sessao_encerrada' || chave === 'sessao_nao_encontrada') {
+        sessaoRef.current = null;
+        setSessaoId(null);
+        return { ok: true, payout: 0, jaEncerrada: true };
+      }
+
+      setErroSaque(erro instanceof TypeError ? MENSAGENS.falha_rede : mensagemErro(chave ?? undefined));
+      return { ok: false, payout: 0 };
+    } finally {
+      sacandoRef.current = false;
+      setSacando(false);
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          /* já fechado */
+        }
+      }
+    }
+  }, [enviarMensagem, buyIn]);
+
+  const tentarDeNovo = useCallback(() => {
+    if (!sessaoRef.current) bootKeyRef.current = null;
+    setMensagem(null);
+    setTentativa((t) => t + 1);
+  }, []);
+
+  /* ---------------- derivados ---------------- */
+
+  const heroi = estado?.seats.find((assento) => assento.isHero) ?? null;
+  const ehVezDoHeroi = !!estado && estado.actor >= 0 && !!estado.seats[estado.actor]?.isHero;
+  const maoEncerrada = estado?.street === 'complete';
+  const emJogo =
+    !!estado &&
+    (estado.street === 'preflop' ||
+      estado.street === 'flop' ||
+      estado.street === 'turn' ||
+      estado.street === 'river');
+  const legal = useMemo(() => legalDoAssento(estado, ehVezDoHeroi), [estado, ehVezDoHeroi]);
+
+  return {
+    fase,
+    mensagem,
+    aviso,
+    falta,
+    ea,
+    sessaoId,
+    estado,
+    heroi,
+    versao,
+    pote,
+    legal,
+    ehVezDoHeroi,
+    maoEncerrada,
+    emJogo,
+    conectado,
+    turnoRestanteMs: (estado?.actor ?? -1) >= 0 ? turnoRestanteMs : 0,
+    turnoTotalMs: TURNO_MS_ONLINE,
+    sacando,
+    erroSaque,
+    agir,
+    sentar,
+    sair,
+    tentarDeNovo,
+  };
+}

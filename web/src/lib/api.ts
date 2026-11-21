@@ -681,9 +681,21 @@ export interface ApiPokerRoom {
   tag?: string;
 }
 
-/** Body do POST /api/poker/rooms. */
-export interface ApiPokerRoomInput {
+/** Mesa ONLINE (GET /api/poker/tables) — estado real do servidor. */
+export interface ApiPokerTable {
+  id: string;
   name: string;
+  sb: number;
+  bb: number;
+  buyIn: number;
+  seats: number;
+  /** Sessões abertas na mesa (o servidor chama de `ocupados`). */
+  ocupados: number;
+  status: string;
+}
+
+/** Body do POST /api/poker/rooms. */
+export interface ApiPokerRoomInput {  name: string;
   sb: number;
   bb: number;
   buyIn: number;
@@ -1132,6 +1144,11 @@ export const api = {
   poker: {
     /** Mesas da casa + mesas criadas por jogadores (privadas só para o dono). */
     rooms: () => api.get<{ rooms: ApiPokerRoom[] }>("/poker/rooms"),
+    /** Mesas ONLINE (servidor autoridade): abertas, com ocupação real. */
+    tables: () => api.get<{ tables: ApiPokerTable[] }>("/poker/tables"),
+    /** Cria mesa online (blinds/lugares validados no servidor). */
+    createTable: (data: { sb: number; bb: number; seats: number }) =>
+      api.post<{ ok: boolean; tableId: string; erro?: string }>("/poker/tables", data),
     /** Cria a própria mesa (pública/privada, valendo essência ou não). */
     createRoom: (data: ApiPokerRoomInput) =>
       api.post<{ ok: boolean; room: ApiPokerRoom; erro?: string }>("/poker/rooms", data),

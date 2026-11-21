@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import express from "express";
 import { and, eq } from "drizzle-orm";
-import { users, userWallets, userSessions } from "../../db/schema/identidade.js";
+import { users, userRoles, userWallets, userSessions } from "../../db/schema/identidade.js";
 import { pokerRooms, pokerSessions } from "../../db/schema/poker.js";
 import { setupDb } from "./helpers.js";
 import {
@@ -332,6 +332,8 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
         expires: new Date(Date.now() + 60_000),
       });
     }
+    // Criar mesa é restrito a admin/proprietário nesta fase (A é o dono).
+    await ctx.db.insert(userRoles).values({ userId: A, role: "proprietario" });
 
     const runtime = await import("../src/db.js");
     pool = runtime.pool;
@@ -388,6 +390,8 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
 
   test("POST /tables exige sessão e valida blinds/lugares", async () => {
     assert.equal((await request("POST", "/tables", { sb: 10, bb: 20, seats: 6 })).status, 401);
+    // Bia não é admin/proprietária: criar mesa é restrito nesta fase.
+    assert.equal((await request("POST", "/tables", { sb: 10, bb: 20, seats: 6 }, B)).status, 403);
 
     for (const corpo of [
       { sb: 7, bb: 13, seats: 6 },

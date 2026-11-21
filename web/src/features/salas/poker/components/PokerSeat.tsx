@@ -1,7 +1,7 @@
 // Assento da mesa: avatar, nome, stack, aposta da rua, botão do dealer, cartas
 // e o rótulo da última ação. Recebe estado pronto — não decide regra nenhuma.
 import { motion, useReducedMotion } from 'motion/react';
-import { formatChips, type Seat } from '../domain/engine';
+import { formatChips, type Card, type Seat } from '../domain/engine';
 import { EssenceIcon } from './EssenceIcon';
 import { PlayingCard } from './PlayingCard';
 import { useState } from 'react';
@@ -16,7 +16,8 @@ const STYLE_LABEL: Record<Seat['style'], string> = {
 };
 
 export interface PokerSeatProps {
-  seat: Seat;
+  /** `ocultas` = o servidor confirmou cartas que este cliente não pode ver. */
+  seat: Seat & { ocultas?: boolean };
   active: boolean;
   dealer: boolean;
   showdown: boolean;
@@ -51,6 +52,9 @@ export function PokerSeat({
   const semMovimento = useReducedMotion();
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   const iconUrl = iconId !== undefined ? buildProfileIconUrl(iconId) : null;
+  // Cartas fechadas chegam sem valor (`cards: []` + `ocultas`): desenhamos o
+  // verso em vez de esconder a mão do assento.
+  const cartas: (Card | null)[] = seat.cards.length > 0 ? seat.cards : seat.ocultas ? [null, null] : [];
 
   // Barra de turno: âmbar enquanto há tempo, vermelha nos últimos 5 s.
   const turnoFracao =
@@ -109,20 +113,20 @@ export function PokerSeat({
       )}
 
         {/* Duas cartas abertas em leque, como no pôquer clássico. */}
-        {seat.cards.length > 0 && !apagado && (
+        {cartas.length > 0 && !apagado && (
           <div className="poker-seat-hand mb-1 flex items-end justify-center">
-            {seat.cards.map((card, i) => (
+            {cartas.map((card, i) => (
               <div
-                key={card.id}
+                key={card?.id ?? `oculta-${i}`}
                 className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}
                 style={{
-                  transform: seat.cards.length === 2
+                  transform: cartas.length === 2
                     ? `rotate(${i === 0 ? -9 : 9}deg) translateY(${i === 0 ? 1 : 0}px)`
                     : undefined,
                   transformOrigin: '50% 100%',
                 }}
               >
-                <PlayingCard card={card} faceDown={!revelar} size="md" />
+                <PlayingCard card={card ?? undefined} faceDown={!revelar || !card} size={seat.isHero ? 'lg' : 'md'} />
               </div>
             ))}
           </div>

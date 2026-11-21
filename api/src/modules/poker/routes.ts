@@ -1,6 +1,8 @@
 import { Router } from "express";
+import { eq } from "drizzle-orm";
 import { db } from "../../db.js";
 import { getAuthUser } from "../../lib/content.js";
+import { userRoles } from "../../../../db/schema/identidade.js";
 import { ErroPoker, comprarEntrada, fecharMesa, listarMesas, criarMesa, criarMesaOnline, listarMesasOnline } from "./service.js";
 import { criarMesa as registrarMesaEmMemoria } from "./table.js";
 
@@ -44,14 +46,20 @@ pokerRouter.get("/tables", async (_req, res) => {
   }
 });
 
-// POST /api/poker/tables — autenticado. Cria a sala persistida (o processo do
-// realtime materializa o estado em memória ao primeiro `poker_subscribe`) e
-// registra a mesa no processo atual. Buy-in continua sendo o POST /buyin.
+// POST /api/poker/tables — autenticado e RESTRITO a admin/proprietário nesta
+// fase: a mesa online ainda não está liberada para a comunidade. Cria a sala
+// persistida (o processo do realtime materializa o estado em memória ao
+// primeiro `poker_subscribe`). Buy-in continua sendo o POST /buyin.
 pokerRouter.post("/tables", async (req, res) => {
   try {
     const user = await getAuthUser(req);
     if (!user) {
       return res.status(401).json({ ok: false, erro: "nao_autenticado", error: "nao_autenticado" });
+    }
+    const roles = await db.select().from(userRoles).where(eq(userRoles.userId, user.id));
+    const podeCriar = roles.some((r) => r.role === "admin" || r.role === "proprietario");
+    if (!podeCriar) {
+      return res.status(403).json({ ok: false, erro: "somente_admin", error: "somente_admin" });
     }
     const mesa = await db.transaction((tx) => criarMesaOnline(tx, user.id, req.body ?? {}));
     registrarMesaEmMemoria({ id: mesa.id, sb: mesa.sb, bb: mesa.bb, seats: mesa.seats });
