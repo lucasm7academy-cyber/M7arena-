@@ -68,8 +68,8 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   sair, `poker_leave` libera a vaga e `api.poker.cashOut(sessionId, stack)`
   devolve o stack ao saldo do site (E).
 - **Sem sentar automático**: depois do buy-in a mesa abre com o jogador sem
-  vaga; o console mostra “Escolha uma vaga para sentar” e cada cadeira livre
-  mostra “Sentar aqui”. O clique chama `sentar(index)` → `poker_sit {seat}`;
+  vaga; o console mostra "Escolha uma vaga para sentar" e cada cadeira livre
+  mostra "Entrar". O clique chama `sentar(index)` → `poker_sit {seat}`;
   `?assento=N` apenas destaca a cadeira N, não senta. Sentado, clicar em outra
   vaga pede a troca; `assento_ocupado`, `assento_invalido` e `mao_em_andamento`
   (“Aguarde a mão terminar para trocar de vaga.”) viram aviso e não mudam a
@@ -94,8 +94,8 @@ do treino pertencem ao [README de Mira](../aim/README.md).
 - O servidor redige o estado por jogador: as cartas do próprio assento chegam
   abertas, as dos outros chegam como `cards: []` + `temCartas: true`, e o
   [PokerSeat](poker/components/PokerSeat.tsx) desenha o verso (`ocultas`).
-  Assento `vazio` é desenhado como botão de vaga (“Sentar aqui” no online,
-  “Entrar” na demo e “Entre para sentar” para espectador).
+  Assento `vazio` é desenhado como botão de vaga (“Entrar” no online e na demo,
+  “Entre para sentar” para espectador).
 - Reconexão com backoff de 1 s, 2 s, 4 s… até 10 s. O socket reabre e reenvia
   `poker_subscribe`; a vaga já ocupada volta no estado — não há `poker_sit`
   automático. Uma vaga clicada com o socket fora fica pendente e é pedida no
@@ -115,11 +115,16 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   site (rótulo “E”) e é o mesmo que o buy-in debita e o cashout devolve.
   Buy-in/cashout e criação são autoridade da
   [API de Poker](../../../../api/src/modules/poker/README.md).
-- A mesa mantém pote central, blinds no topo, aposta/pagar no HUD flutuante,
-  feltro verde com ribalta dourada discreta, avatar com anel e stack em pill,
-  dealer button dourado e verso com brasão M7. [PokerDealer](poker/components/PokerDealer.tsx)
-  preserva Twisted Fate e os quatro estados `idle/deal/showdown/result`.
-  Fundo preto, halos ciano/rosa e vidro dão continuidade às entradas neon.
+- A mesa mantém pote central com o botão **ALL-IN na própria barra do pote**
+  (ausente para espectador/leitor; desabilitado fora da vez), blinds no topo,
+  aposta/pagar no HUD flutuante, feltro verde com ribalta dourada, avatar com
+  anel e stack em pill, dealer button dourado e verso com brasão M7. O assento
+  usa o ícone Riot do herói ou a foto enviada pelo servidor (`seat.avatar`) e cai
+  na inicial se a imagem falhar. A plaquinha DEALER fica parafusada na borda
+  inferior do rail, com o crupiê (imagem) no topo. A vaga livre mostra “Entrar”
+  (só ganha destaque com `?assento=N`) e o console de ações tem Fold/Check/
+  Raise, sem All-in. [PokerDealer](poker/components/PokerDealer.tsx) é só a
+  imagem do crupiê.
 - O turno de 30 s é do **servidor**: `poker_state.turnEndsAt` (epoch ms) define
   o restante, contado com `agoraServidor()` de
   [clockSync](../../lib/clockSync.ts) depois de ler `timestamp` de
