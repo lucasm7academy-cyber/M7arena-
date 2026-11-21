@@ -79,74 +79,60 @@ export function PokerSeat({
         </motion.div>
       )}
 
-      <div className="flex items-end justify-center gap-1">
-        {/* Avatar */}
-        <div className="relative">
-          <div
-            className="poker-seat-avatar grid overflow-hidden place-items-center rounded-full"
-            style={{
-              width: compact ? 34 : 40,
-              height: compact ? 34 : 40,
-              background: `radial-gradient(circle at 30% 25%, ${seat.tint}66, #0A0B0C 78%)`,
-              border: `1.5px solid ${active ? '#FFB700' : `${seat.tint}88`}`,
-              boxShadow: active ? '0 0 22px -6px rgba(255,183,0,0.85)' : 'none',
-            }}
-          >
-            {iconUrl && failedIcon !== iconUrl ? <img src={iconUrl} alt="" className="h-full w-full object-cover" onError={() => setFailedIcon(iconUrl)} /> : <span className="text-[12px] font-black text-white/90 tracking-tight">{seat.name.slice(0, 1).toUpperCase()}</span>}
-          </div>
+      {/* Cartas acima da plaquinha */}
+      {seat.cards.length > 0 && !apagado && (
+        <div className="poker-seat-hand mb-1 flex items-end justify-center">
+          {seat.cards.map((card, i) => (
+            <div key={card.id} className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}>
+              <PlayingCard card={card} faceDown={!revelar} size="md" />
+            </div>
+          ))}
+        </div>
+      )}
 
+      {/* Ícone + nick + stack no MESMO card (padrão do site) */}
+      <div className="poker-seat-plaque relative flex w-full max-w-[152px] items-center gap-1.5 rounded-[3px] border border-white/10 bg-black/85 px-1.5 py-1 text-left backdrop-blur-sm">
+        <div
+          className="poker-seat-avatar relative grid shrink-0 place-items-center overflow-hidden rounded-full border border-white/15 bg-[#08080a]"
+          style={{ width: compact ? 26 : 30, height: compact ? 26 : 30 }}
+        >
+          {iconUrl && failedIcon !== iconUrl ? (
+            <img src={iconUrl} alt="" className="h-full w-full object-cover" onError={() => setFailedIcon(iconUrl)} />
+          ) : (
+            <span className="text-[11px] font-black text-white/80">{seat.name.slice(0, 1).toUpperCase()}</span>
+          )}
           {active && !semMovimento && (
             <motion.span
               aria-hidden
-              className="pointer-events-none absolute -inset-1 rounded-full border border-[#FFB700]/70"
-              animate={{ opacity: [0.35, 1, 0.35], scale: [1, 1.06, 1] }}
+              className="pointer-events-none absolute -inset-[3px] rounded-full border border-[#FFB700]/70"
+              animate={{ opacity: [0.35, 1, 0.35] }}
               transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut' }}
             />
           )}
-
-          {dealer && (
-            <span
-              className="absolute -right-1.5 -bottom-1 grid h-5 w-5 place-items-center rounded-full border border-[#ffe082]/70 bg-[#FFB700] text-[9px] font-black text-black shadow-[0_0_12px_#ffb70040]"
-              title="Botão do dealer"
-              aria-label="Botão do dealer"
-            >
-              D
-            </span>
-          )}
         </div>
 
-        {/* Cartas do herói sempre abertas; dos bots, só no showdown. */}
-        {seat.cards.length > 0 && !apagado && (
-          <div className="poker-seat-hand flex items-end">
-            {seat.cards.map((card, i) => (
-              <div key={card.id} className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}>
-                <PlayingCard
-                  card={card}
-                  faceDown={!revelar}
-                  size="md"
-                />
-              </div>
-            ))}
+        <div className="min-w-0 flex-1 leading-none">
+          <div className="flex items-center gap-1">
+            <span className="truncate text-[10px] font-black uppercase tracking-wide text-white/85">{seat.name}</span>
+            {seat.isHero && (
+              <span className="shrink-0 rounded-[2px] bg-[#FFB700] px-1 text-[7px] font-black uppercase text-black">você</span>
+            )}
           </div>
-        )}
-      </div>
+          <div className="mt-0.5 flex items-center gap-1 text-[11px] font-black tabular-nums text-[#FFB700]">
+            <EssenceIcon size={9} />
+            {formatChips(seat.stack)}
+          </div>
+        </div>
 
-      {/* Nome + stack */}
-      <div className="poker-seat-plaque w-full max-w-[124px] rounded-[3px] border border-white/10 bg-black/85 px-1.5 py-[3px] text-center backdrop-blur-sm">
-        <div className="flex items-center justify-center gap-1 leading-none">
-          <span className="truncate text-[10px] font-black uppercase tracking-wide text-white/85">
-            {seat.name}
+        {dealer && (
+          <span
+            className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border border-[#ffe082]/70 bg-[#FFB700] text-[9px] font-black text-black shadow-[0_0_12px_#ffb70040]"
+            title="Botão do dealer"
+            aria-label="Botão do dealer"
+          >
+            D
           </span>
-          {seat.isHero && (
-            <span className="rounded-[2px] bg-[#FFB700] px-1 text-[7px] font-black uppercase text-black">
-              você
-            </span>
-          )}
-        </div>
-        <div className="mx-auto mt-1 flex w-fit items-center justify-center gap-1 text-[11px] font-black tabular-nums text-[#FFB700]">
-          <EssenceIcon size={9} />
-          {formatChips(seat.stack)}
-        </div>
+        )}
       </div>
 
       {/* Última ação / perfil / all-in */}

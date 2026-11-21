@@ -3,7 +3,6 @@
 // mãos rodam no motor local contra os bots da casa.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, DoorOpen, Play, RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -464,34 +463,49 @@ export default function PokerTable() {
     return () => { document.body.style.overflow = previous; };
   }, []);
 
-  if (loading) return createPortal(<div className="fixed inset-0 z-[60] overflow-y-auto bg-[#040406]"><Casca><p role="status" className="text-sm text-white/50">Buscando sua mesa…</p></Casca></div>, document.body);
-
-  if (!mesa) {
-    return createPortal(
-      <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#040406]">
-      <Casca>
-        <Aviso
-          icone={<ShieldAlert className="h-5 w-5 text-[#FFB700]" />}
-          titulo={unavailable ? 'Mesas indisponíveis' : 'Mesa não encontrada'}
-          texto={unavailable ? 'O serviço de mesas ainda não está disponível. Volte à lista e tente novamente.' : 'Essa mesa não está disponível para sua conta ou o endereço está errado.'}
-          acoes={
-            <Link
-              to="/sala-m7"
-              className="rounded-[4px] bg-[#FFB700] px-4 py-2 text-[11px] font-black uppercase tracking-wider text-black"
-            >
-              Ver mesas
-            </Link>
-          }
-        />
-      </Casca>
-      </div>, document.body,
+  if (loading) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col items-center justify-center px-4 py-10 text-white">
+        <Casca><p role="status" className="text-sm text-white/50">Buscando sua mesa…</p></Casca>
+      </main>
     );
   }
 
-  if (mesa.isPrivate && !password) return createPortal(
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[#040406]">
-      <ModalSenhaSala nome={mesa.name} onClose={() => navigate('/sala-m7')} onConfirm={(senha) => navigate(`/sala-m7/${mesa.id}`, { replace: true, state: { pokerPassword: senha } })} />
-    </div>, document.body,
+  if (!mesa) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col items-center justify-center px-4 py-10 text-white">
+        <Casca>
+          <Aviso
+            icone={<ShieldAlert className="h-5 w-5 text-[#FFB700]" />}
+            titulo={unavailable ? 'Mesas indisponíveis' : 'Mesa não encontrada'}
+            texto={unavailable ? 'O serviço de mesas ainda não está disponível. Volte à lista e tente novamente.' : 'Essa mesa não está disponível para sua conta ou o endereço está errado.'}
+            acoes={
+              <Link
+                to="/sala-m7"
+                className="rounded-[4px] bg-[#FFB700] px-4 py-2 text-[11px] font-black uppercase tracking-wider text-black"
+              >
+                Ver mesas
+              </Link>
+            }
+          />
+        </Casca>
+      </main>
+    );
+  }
+
+  if (mesa.isPrivate && !password) {
+    return (
+      <main className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col items-center justify-center px-4 py-10 text-white">
+        <ModalSenhaSala nome={mesa.name} onClose={() => navigate('/sala-m7')} onConfirm={(senha) => navigate(`/sala-m7/${mesa.id}`, { replace: true, state: { pokerPassword: senha } })} />
+      </main>
+    );
+  }
+  return (
+    <main
+      className="fixed inset-x-0 bottom-0 top-[68px] z-30 flex flex-col bg-transparent text-white md:top-16"
+      aria-label={`Mesa ${mesa.name}`}
+    >
+      <Mesa key={mesa.id} room={mesa} password={password} />
+    </main>
   );
-  return createPortal(<div className="fixed inset-0 z-[60] overflow-hidden bg-[#050506]"><Mesa key={mesa.id} room={mesa} password={password} /></div>, document.body);
 }

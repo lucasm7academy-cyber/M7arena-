@@ -136,6 +136,19 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('demo') === '1',
   );
+  // Na demo deixamos uma vaga livre (`?demo=1`) ou meia mesa (`?demo=1&vagas=2`)
+  // para revisar o desenho do assento vazio.
+  const vagasLivresDemo = useRef(
+    (() => {
+      if (typeof window === 'undefined') return 1;
+      const bruto = Number(new URLSearchParams(window.location.search).get('vagas') ?? '1');
+      return Number.isFinite(bruto) ? Math.min(lugares - 1, Math.max(1, Math.trunc(bruto))) : 1;
+    })(),
+  );
+  const botsDemo = useMemo(
+    () => (DEFAULT_BOTS ?? []).slice(0, Math.max(1, lugares - 1 - vagasLivresDemo.current)),
+    [lugares],
+  );
 
   useEffect(() => {
     if (demoRef.current) {
@@ -146,7 +159,7 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
       gravar(startHand(createTable({
         heroName: nomeHeroi,
         heroAvatar: iniciaisHeroi,
-        bots,
+        bots: botsDemo,
         stack: buyIn === 0 ? bb * 100 : buyIn,
         sb,
         bb,
