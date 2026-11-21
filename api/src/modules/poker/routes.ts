@@ -2,11 +2,17 @@ import { Router } from "express";
 import { eq } from "drizzle-orm";
 import { db } from "../../db.js";
 import { getAuthUser } from "../../lib/content.js";
+import { chavePorIp, consumir } from "../../lib/rate-limit.js";
 import { userRoles } from "../../../../db/schema/identidade.js";
 import { ErroPoker, comprarEntrada, fecharMesa, listarMesas, criarMesa, criarMesaOnline, listarMesasOnline } from "./service.js";
-import { criarMesa as registrarMesaEmMemoria } from "./table.js";
+import { criarMesa as registrarMesaEmMemoria, snapshot } from "./table.js";
 
 export const pokerRouter = Router();
+
+/** Polling de segurança da mesa: 30 leituras por minuto por IP. */
+const LIMITE_ESTADO = { janelaMs: 60 * 1000, max: 30 };
+/** Destinatário sem sessão: a mesma redação anônima do `/ws/poker`. */
+const ESPECTADOR = "espectador";
 
 pokerRouter.get("/rooms", async (req, res) => {
   try {
@@ -41,6 +47,29 @@ function responderErro(res: any, error: any) {
 pokerRouter.get("/tables", async (_req, res) => {
   try {
     return res.json({ tables: await listarMesasOnline(db) });
+  } catch (error: any) {
+    return responderErro(res, error);
+  }
+});
+
+// GET /api/poker/tables/:id/state — polling de segurança da mesa online.
+// Devolve a MESMA redação do `poker_state` (`snapshot` + `redigirEstado`), sem
+// cache: o cliente usa quando o socket está mudo/caído. Sem sessão = espectador
+// (nenhuma carta fechada). Público, com teto por IP para não virar enxurrada.
+pokerRouter.get("/tables/:id/state", async (req, res) => {
+  const limite = consumir(`poker:estado:${chavePorIp(req)}`, LIMITE_ESTADO);
+  if (!limite.permitido) {
+    res.setHeader("Retry-After", String(limite.esperarSegundos));
+    return res.status(429).json({ ok: false, erro: "rate_limited", error: "rate_limited" });
+  }
+  try {
+    const user = await getAuthUser(req);
+    const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (!id || id.length > 40) throw new ErroPoker("mesa_nao_encontrada", 404);
+    const state = snapshot(id, user?.id ?? ESPECTADOR);
+    if (!state) throw new ErroPoker("mesa_nao_encontrada", 404);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ state });
   } catch (error: any) {
     return responderErro(res, error);
   }

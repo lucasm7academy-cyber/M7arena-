@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, DoorOpen, History, Play, RefreshCw, ShieldAlert, Volume2, VolumeX, WifiOff } from 'lucide-react';
+import { ArrowLeft, DoorOpen, History, Play, RefreshCw, ShieldAlert, UserPlus, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatChips, type Action, type LegalActions, type Seat } from '../domain/engine';
 import { POKER_ROOMS, type PokerRoom } from '../domain/lobby-data';
@@ -57,6 +57,8 @@ interface FonteMesa {
   aviso?: string | null;
   /** Socket da mesa aberto, só na mesa online. */
   conectado?: boolean;
+  /** Sem sessão: a mesa é só leitura (assistir), sem buy-in nem assento. */
+  expectador?: boolean;
   /** Nova mão manual — só existe na demo (online o servidor distribui sozinho). */
   novaMao?: () => void;
   /** Sentar na primeira vaga livre — só existe na mesa online. */
@@ -158,6 +160,14 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     sacar,
     tentarDeNovo,
   } = fonte;
+
+  // Espectador: o hook assinou a mesa sem sessão. A tela desenha o mesmo
+  // feltro, mas sem console de ação e com CTA para entrar na conta.
+  const expectador = fonte.expectador === true;
+  const abrirLogin = useCallback(
+    () => navigate(`/login?next=${encodeURIComponent(`/sala-m7/${room.id}`)}`),
+    [navigate, room.id],
+  );
 
   const som = usePokerSound();
 
@@ -357,15 +367,17 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     );
   }
 
-  // Online: a mesa só aparece quando o primeiro `poker_state` chega.
-  if (!estado || !heroi) {
+  // Online: a mesa só aparece quando o primeiro `poker_state` chega. Jogador
+  // sem assento confirmado ainda espera; espectador já tem mesa para assistir.
+  if (!estado || (!expectador && !heroi)) {
     return <Preparando />;
   }
 
   const assentoDaVez = estado.actor >= 0 ? estado.seats[estado.actor] : null;
   const segundosTurno = estado.actor >= 0 ? Math.ceil(turnoRestanteMs / 1000) : null;
-  const lucroDaMao = (heroi.won ?? 0) - heroi.total;
-  const semFichas = heroi.stack <= 0;
+  const fichasHeroi = heroi?.stack ?? 0;
+  const lucroDaMao = (heroi?.won ?? 0) - (heroi?.total ?? 0);
+  const semFichas = !!heroi && heroi.stack <= 0;
   // Mesa recém-aberta: o servidor publica `complete` com handNo 0 até o segundo
   // jogador sentar — não é resultado de mão.
   const aguardandoJogadores = estado.handNo === 0;
@@ -382,7 +394,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     <div className="poker-room text-white">
       <header className="relative z-40 flex h-[68px] shrink-0 items-center justify-between gap-3 px-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={abrirSaida} aria-label="Voltar e sair da mesa" className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border border-white/15 bg-[#0a0a0a]/70 text-white/70 hover:border-red-400/50 hover:text-red-400"><ArrowLeft className="h-4 w-4" /></button>
+          <button type="button" onClick={abrirSaida} aria-label={expectador ? 'Voltar para as mesas' : 'Voltar e sair da mesa'} className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border border-white/15 bg-[#0a0a0a]/70 text-white/70 hover:border-red-400/50 hover:text-red-400"><ArrowLeft className="h-4 w-4" /></button>
           <div className="min-w-0">
             <h1 className="truncate text-sm font-black uppercase tracking-[.14em]">
               Sala PokerMaster <span className="text-[#FFB700]">#{room.id === 'm7' ? '0001' : room.id.slice(-4).toUpperCase()}</span>
@@ -390,7 +402,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="hidden items-center gap-1.5 text-xs font-bold text-white/70 sm:flex"><EssenceIcon size={14} />{ea === null ? '—' : formatChips(ea)} EA</span>
+          {expectador ? <span className="hidden items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#FFB700] sm:flex">Assistindo</span> : <span className="hidden items-center gap-1.5 text-xs font-bold text-white/70 sm:flex"><EssenceIcon size={14} />{ea === null ? '—' : formatChips(ea)} EA</span>}
           <details className="relative">
             <summary
               aria-label="Histórico de mãos"
@@ -435,6 +447,12 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
           pot={pote}
           heroIconId={perfil?.iconId}
           onEmptySeat={(indice) => {
+            if (expectador) {
+              // Espectador não compra entrada: a vaga leva ao login, que volta
+              // para esta mesa depois de autenticar.
+              abrirLogin();
+              return;
+            }
             if (sessaoId) {
               toast('Você já está sentado. Para trocar de vaga, saia da mesa e entre de novo escolhendo outra.');
               return;
@@ -449,6 +467,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
           onHeroSit={modo === 'demo' ? () => setAusenteDaVaga(false) : undefined}
           turnoRestanteMs={estado.actor >= 0 ? turnoRestanteMs : undefined}
           turnoTotalMs={turnoTotalMs}
+          rotuloVaga={expectador ? 'Entre para sentar' : undefined}
           onHeroLeaveSeat={() => {
             if (modo === 'online') {
               // Online a vaga não pode ser abandonada sem devolver o caixa:
@@ -473,7 +492,32 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                 </p>
               )}
               <AnimatePresence mode="wait" initial={false}>
-                {maoEncerrada ? (
+                {expectador ? (
+                  <motion.div
+                    key="expectador"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.22 }}
+                    className="rounded-[10px] border border-[#FFB700]/35 bg-[rgba(13,13,13,0.92)] p-3"
+                  >
+                    <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#FFB700]/80">
+                      Assistindo à mesa
+                    </p>
+                    <p className="mt-1 text-[12px] leading-snug text-white/60">
+                      Acompanhe as mãos à vontade. Para ocupar uma vaga e jogar com essência,
+                      entre na sua conta.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={abrirLogin}
+                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-[3px] bg-[#FFB700] px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-black transition-colors hover:bg-[#FFC533]"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Entre para sentar
+                    </button>
+                  </motion.div>
+                ) : maoEncerrada ? (
                   <motion.div
                     key="resultado"
                     initial={{ opacity: 0, y: 12 }}
@@ -491,7 +535,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                         <p className="mt-1 text-[13px] font-bold leading-snug text-white/85">
                           {estado.message || (aguardandoJogadores ? 'Aguardando outro jogador sentar para começar.' : '')}
                         </p>
-                        {heroi.shown && (
+                        {heroi?.shown && (
                           <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wider text-white/35">
                             Sua mão: {heroi.shown}
                           </p>
@@ -562,7 +606,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                             onClick={abrirSaida}
                             className="rounded-[3px] border border-white/15 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white/60 transition-colors hover:border-white/35 hover:text-white"
                           >
-                            Sair com {formatChips(heroi.stack)} EA
+                            Sair com {formatChips(fichasHeroi)} EA
                           </button>
                         </>
                       )}
@@ -583,7 +627,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                       restanteS={segundosTurno}
                       pot={pote}
                       bb={room.bb}
-                      heroBet={heroi.bet}
+                      heroBet={heroi?.bet ?? 0}
                       onAction={agirComSom}
                     />
                   </motion.div>
@@ -623,11 +667,11 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
               {room.buyIn === 0 ? <p className="mt-2 text-[12px] leading-relaxed text-white/55">Encerrar a mesa de treino? As fichas de treino não são devolvidas ao saldo de EA.</p> : <p className="mt-2 text-[12px] leading-relaxed text-white/55">
                 Você devolve{' '}
                 <strong className="font-black text-[#6fe3d0]">
-                  {formatChips(heroi.stack)} EA
+                  {formatChips(fichasHeroi)} EA
                 </strong>{' '}
                 do seu caixa para a essência da conta. Esta sessão de mesa é encerrada.
               </p>}
-              {emJogo && !heroi.folded && (
+              {emJogo && !heroi?.folded && (
                 <p className="mt-2 rounded-[3px] border border-[#e0679b]/35 bg-[#e0679b]/10 px-2 py-1.5 text-[10px] font-bold text-[#f0a3c0]">
                   Você está no meio de uma mão — ela será abandonada.
                 </p>
@@ -650,7 +694,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                   type="button"
                   onClick={() => void confirmarSaque()}
                   disabled={sacando}
-                  aria-label={room.buyIn === 0 ? 'Encerrar mesa de treino' : `Sacar ${formatChips(heroi.stack)} de essência e sair da mesa`}
+                  aria-label={room.buyIn === 0 ? 'Encerrar mesa de treino' : `Sacar ${formatChips(fichasHeroi)} de essência e sair da mesa`}
                   className="rounded-[3px] bg-[#FFB700] px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-black transition-colors hover:bg-[#FFC533] disabled:opacity-60"
                 >
                   {sacando ? 'Fechando…' : room.buyIn === 0 ? 'Encerrar treino' : 'Sacar e sair'}

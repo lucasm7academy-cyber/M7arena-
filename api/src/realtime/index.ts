@@ -435,14 +435,10 @@ httpServer.on("upgrade", (req, socket) => {
     const userId = token ? await sessaoValida(token) : null;
 
     // Mesa online da Sala M7 (/ws/poker): socket próprio, servido por
-    // modules/poker/ws.ts. A mesa carrega cartas fechadas e é autoridade do
-    // servidor, então não existe espectador anônimo — sem sessão, 401.
+    // modules/poker/ws.ts. Entrar para ASSISTIR é aberto (a redação nunca
+    // entrega carta fechada); sentar e agir exigem sessão e são recusados
+    // dentro do handler.
     if ((req.url ?? "").split("?")[0] === "/ws/poker") {
-      if (!userId) {
-        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-        socket.destroy();
-        return;
-      }
       tratarUpgradePoker(req, socket, userId);
       return;
     }

@@ -17,6 +17,14 @@
 // Reconexão: backoff de 1s, 2s, 4s… até 10s. Ao abrir de novo o socket, o
 // cliente reenvia `poker_subscribe` e, no primeiro estado, `poker_sit` — as
 // duas operações são idempotentes no servidor, então a vaga e o stack voltam.
+//
+// Espectador (sem sessão): o servidor aceita o socket e o `poker_subscribe`;
+// a redação chega com `voce: false` e nenhuma carta fechada. Nesse modo não há
+// buy-in, `poker_sit` nem cashout — o clique na vaga leva ao login.
+//
+// Se o `poker_sit` falhar (ou a mesa não confirmar o assento em 10 s), o
+// buy-in é devolvido com `cashOut(sessionId, buyIn)`: a essência não fica presa
+// numa sessão aberta que nunca virou assento.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { api } from '../../../../lib/api';
@@ -39,6 +47,12 @@ export const TURNO_MS_ONLINE = 30_000;
 const RECONEXAO_BASE_MS = 1_000;
 const RECONEXAO_MAX_MS = 10_000;
 const AVISO_MS = 4_500;
+/** Tempo máximo entre `poker_sit` e o assento do herói aparecer no estado. */
+const SEM_ASSENTO_MS = 10_000;
+/** Polling de segurança: só cobre socket mudo/caído (`GET /tables/:id/state`). */
+const POLLING_MS = 5_000;
+/** Socket saudável = recebeu `poker_state` há menos que isto. Acima, é mudo. */
+const SOCKET_MUDO_MS = 10_000;
 
 export interface ResultadoSaque {
   ok: boolean;
@@ -114,6 +128,8 @@ export interface UsePokerOnline {
   emJogo: boolean;
   /** Socket da mesa aberto e assinado. */
   conectado: boolean;
+  /** Sem sessão: assina a mesa só para assistir (sem buy-in, sem assento). */
+  expectador: boolean;
   /** Tempo restante do turno atual em ms (0 quando não há turno ativo). */
   turnoRestanteMs: number;
   turnoTotalMs: number;
@@ -285,7 +301,7 @@ function demoAtivo(): boolean {
 }
 
 export function usePokerOnline(room: PokerRoom, tableId: string, password?: string): UsePokerOnline {
-  const { user } = useAuth();
+  const { user, isLoading: autenticacaoCarregando } = useAuth();
   const { id: roomId, buyIn } = room;
   const alvo = (tableId || roomId).trim();
 
@@ -317,6 +333,22 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
   const sentouRef = useRef(false);
   const sacandoRef = useRef(false);
   const maoRef = useRef(-1);
+  /** O socket atual é de espectador (sem sessão): nunca manda `poker_sit`. */
+  const expectadorRef = useRef(false);
+  /** `poker_sit` enviado e assento do herói ainda não apareceu no estado. */
+  const aguardandoAssentoRef = useRef(false);
+  const assentoTimerRef = useRef<number | null>(null);
+  const reembolsoRef = useRef(false);
+  /** Identifica a execução do efeito; callbacks de socket antigos se descartam. */
+  const geracaoRef = useRef(0);
+  /** Espelho de `conectado`: o polling lê sem depender do render. */
+  const conectadoRef = useRef(false);
+  /** Epoch ms do último `poker_state` vindo do socket (0 = nenhum ainda). */
+  const ultimoEstadoEmRef = useRef(0);
+  /** Fim do turno vigente na tela, para comparar respostas atrasadas do REST. */
+  const turnoFimRef = useRef<number | null>(null);
+  /** Requisição de polling em voo: nunca duas ao mesmo tempo. */
+  const pollingEmVooRef = useRef(false);
 
   const demo = useMemo(() => demoAtivo(), []);
 
@@ -348,36 +380,151 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     }
   }, []);
 
+  /** Marca conexão no estado da tela e no espelho lido pelo polling. */
+  const marcarConectado = useCallback((valor: boolean) => {
+    conectadoRef.current = valor;
+    setConectado(valor);
+  }, []);
+
+  /**
+   * Aplica um `poker_state` (socket ou REST): mesma redação, mesmo desenho.
+   * Devolve o estado mapeado para quem precisa Checar assento/turno.
+   */
+  const aplicarEstadoRemoto = useCallback(
+    (bruto: EstadoOnline): EstadoMesa => {
+      const mapeado = paraEstadoMesa(bruto);
+      estadoRef.current = mapeado;
+      setEstado(mapeado);
+      setPote(
+        typeof bruto.pote === 'number'
+          ? bruto.pote
+          : mapeado.seats.reduce((soma, assento) => soma + assento.total, 0),
+      );
+      const fim = typeof bruto.turnEndsAt === 'number' ? bruto.turnEndsAt : null;
+      turnoFimRef.current = fim;
+      setTurnoFim(fim);
+      setVersao((v) => v + 1);
+      setFase('mesa');
+
+      // Relógio: nova mão é o momento natural de remedir o offset.
+      if (bruto.handNo !== maoRef.current) {
+        maoRef.current = bruto.handNo;
+        void sincronizarRelogio();
+      }
+      return mapeado;
+    },
+    [sincronizarRelogio],
+  );
+
   /* ---------------- conexão + buy-in ---------------- */
 
   useEffect(() => {
     // A demo de layout não abre socket nem gasta buy-in: a tela usa o motor
     // local por um caminho separado (usePokerRoom) e nem monta este hook.
     if (demo) return;
-    if (!user) {
-      setFase('login');
-      return;
-    }
+    // Enquanto `/auth/me` não responde não dá para dizer se é jogador ou
+    // espectador; conectar antes abriria um socket anônimo para quem tem sessão.
+    if (autenticacaoCarregando) return;
+
+    const visitante = !user;
+    const geracao = ++geracaoRef.current;
 
     vivoRef.current = true;
     fechandoRef.current = false;
+    expectadorRef.current = visitante;
+    reembolsoRef.current = false;
+    aguardandoAssentoRef.current = false;
+    limparTimerAssento();
+
+    /** Este efeito/este socket ainda é o atual? */
+    const atual = () => geracaoRef.current === geracao && vivoRef.current;
+
+    function limparTimerAssento() {
+      if (assentoTimerRef.current !== null) {
+        window.clearTimeout(assentoTimerRef.current);
+        assentoTimerRef.current = null;
+      }
+    }
 
     const agendarReconexao = () => {
-      if (!vivoRef.current || reconexaoRef.current !== null) return;
+      if (!atual() || reconexaoRef.current !== null) return;
       const atraso = backoffRef.current;
       backoffRef.current = Math.min(atraso * 2, RECONEXAO_MAX_MS);
       reconexaoRef.current = window.setTimeout(() => {
         reconexaoRef.current = null;
-        if (vivoRef.current) abrir();
+        if (atual()) abrir();
       }, atraso);
     };
 
+    /**
+     * Falha de assento: devolve o buy-in e encerra a mesa. A vaga nunca existiu
+     * para o jogador (o servidor recusou ou não confirmou), então o valor certo
+     * é o próprio buy-in — não um stack que ele nunca viu.
+     */
+    function reembolsarAssento(motivo: string) {
+      const sessao = sessaoRef.current;
+      if (!sessao || reembolsoRef.current) return;
+      reembolsoRef.current = true;
+      aguardandoAssentoRef.current = false;
+      limparTimerAssento();
+      sessaoRef.current = null;
+      setSessaoId(null);
+      setMensagem(motivo);
+      setFase('erro');
+      marcarConectado(false);
+      fechandoRef.current = true;
+      if (reconexaoRef.current !== null) {
+        window.clearTimeout(reconexaoRef.current);
+        reconexaoRef.current = null;
+      }
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          /* já fechado */
+        }
+      }
+      void api.poker
+        .cashOut(sessao, buyIn)
+        .then((resposta) => {
+          if (typeof resposta?.ea === 'number') setEa(resposta.ea);
+        })
+        .catch(() => {
+          // Reembolso não confirmou: devolve a sessão para o botão manual da
+          // tela de erro ("Devolver caixa e sair").
+          sessaoRef.current = sessao;
+          setSessaoId(sessao);
+          setMensagem(
+            `${motivo} Não foi possível devolver o buy-in agora — use "Devolver caixa e sair".`,
+          );
+        });
+    }
+
+    /** Relógio do assento: 10 s sem herói na mesa devolve o buy-in. */
+    function armarTimerAssento() {
+      limparTimerAssento();
+      assentoTimerRef.current = window.setTimeout(() => {
+        assentoTimerRef.current = null;
+        if (!atual() || !aguardandoAssentoRef.current) return;
+        reembolsarAssento(
+          'A mesa não confirmou seu assento em 10 segundos. Seu buy-in foi devolvido.',
+        );
+      }, SEM_ASSENTO_MS);
+    }
+
     const tratarErro = (codigo: string) => {
       const texto = MENSAGENS_SOCKET[codigo] ?? 'A mesa recusou a última mensagem. Tente de novo.';
+      // Erro enquanto o assento está sendo pedido = falha de `poker_sit`.
+      if (aguardandoAssentoRef.current && sessaoRef.current) {
+        reembolsarAssento(`${MENSAGENS[codigo] ?? texto} Seu buy-in foi devolvido.`);
+        return;
+      }
       if (ERROS_FATAIS.has(codigo)) {
         setMensagem(MENSAGENS[codigo] ?? texto);
         setFase('erro');
-        setConectado(false);
+        marcarConectado(false);
         fechandoRef.current = true;
         if (reconexaoRef.current !== null) {
           window.clearTimeout(reconexaoRef.current);
@@ -395,6 +542,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     };
 
     const receber = (evento: MessageEvent) => {
+      if (!atual()) return;
       let msg: any;
       try {
         msg = JSON.parse(String(evento.data));
@@ -404,30 +552,26 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
 
       if (msg?.t === 'poker_state' && msg.state) {
         const bruto = msg.state as EstadoOnline;
-        const mapeado = paraEstadoMesa(bruto);
-        estadoRef.current = mapeado;
-        setEstado(mapeado);
-        setPote(
-          typeof bruto.pote === 'number'
-            ? bruto.pote
-            : mapeado.seats.reduce((soma, assento) => soma + assento.total, 0),
-        );
-        setTurnoFim(typeof bruto.turnEndsAt === 'number' ? bruto.turnEndsAt : null);
-        setVersao((v) => v + 1);
-        setConectado(true);
-        setFase('mesa');
-
-        // Relógio: nova mão é o momento natural de remedir o offset.
-        if (bruto.handNo !== maoRef.current) {
-          maoRef.current = bruto.handNo;
-          void sincronizarRelogio();
+        const mapeado = aplicarEstadoRemoto(bruto);
+        ultimoEstadoEmRef.current = Date.now();
+        const temHeroi = mapeado.seats.some((assento) => assento.isHero);
+        if (temHeroi) {
+          // Assento confirmado: o prazo de 10 s não vale mais.
+          aguardandoAssentoRef.current = false;
+          limparTimerAssento();
         }
+        marcarConectado(true);
 
         // Só senta depois do primeiro estado: prova que `poker_subscribe` já
-        // foi processado (as duas mensagens são assíncronas no servidor).
-        if (!sentouRef.current) {
+        // foi processado (as duas mensagens são assíncronas no servidor). Uma
+        // vez por conexão; espectador nunca senta e reconectar com a vaga
+        // intacta também não precisa pedir de novo.
+        if (!expectadorRef.current && !sentouRef.current) {
           sentouRef.current = true;
-          enviarMensagem({ t: 'poker_sit' });
+          if (!temHeroi && enviarMensagem({ t: 'poker_sit' })) {
+            aguardandoAssentoRef.current = true;
+            armarTimerAssento();
+          }
         }
         return;
       }
@@ -436,7 +580,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     };
 
     function abrir() {
-      if (!vivoRef.current) return;
+      if (!atual()) return;
       fechandoRef.current = false;
 
       let ws: WebSocket;
@@ -450,7 +594,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
       sentouRef.current = false;
 
       ws.onopen = () => {
-        if (!vivoRef.current) {
+        if (!atual()) {
           try {
             ws.close();
           } catch {
@@ -463,7 +607,9 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
           reconexaoRef.current = null;
         }
         backoffRef.current = RECONEXAO_BASE_MS;
-        setConectado(true);
+        marcarConectado(true);
+        // Espectador assina igual: o servidor aceita sem sessão e redige sem
+        // cartas fechadas. Sentar/agir são recusados com `nao_autenticado`.
         ws.send(JSON.stringify({ t: 'poker_subscribe', tableId: alvo }));
       };
 
@@ -471,8 +617,13 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
 
       ws.onclose = () => {
         if (wsRef.current === ws) wsRef.current = null;
-        setConectado(false);
-        if (!vivoRef.current || fechandoRef.current) return;
+        if (!atual()) return;
+        marcarConectado(false);
+        // Queda de rede não é falha de assento: o prazo de 10 s é reiniciado
+        // quando o próximo `poker_sit` sair, depois da reconexão.
+        aguardandoAssentoRef.current = false;
+        limparTimerAssento();
+        if (fechandoRef.current) return;
         // Queda no meio da mão: o estado da mesa continua na tela (congelado) e
         // o backoff reconecta; ao reabrir, subscribe + sit restauram a vaga.
         agendarReconexao();
@@ -514,7 +665,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
 
         // A tela saiu enquanto o POST corria: devolve o buy-in em vez de deixar
         // a sessão aberta sem ninguém para fazer o cashout.
-        if (!vivoRef.current) {
+        if (!atual()) {
           if (resposta?.ok && resposta.sessionId) void api.poker.cashOut(resposta.sessionId, buyIn);
           return;
         }
@@ -564,8 +715,15 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     // A chave trava o buy-in repetido (StrictMode roda o efeito duas vezes).
     // `tentativa` libera o botão "tentar de novo"; com sessão já aberta, o
     // retry apenas reconecta o socket em vez de debitar outro buy-in.
-    const chave = `${user.id}:${alvo}:${password ?? ''}`;
-    if (bootKeyRef.current !== chave) {
+    // Espectador (sem `user`) não tem buy-in: só assina e assiste.
+    const chave = visitante
+      ? `visitante:${alvo}`
+      : `${user.id}:${alvo}:${password ?? ''}`;
+    if (visitante) {
+      setMensagem(null);
+      setFalta(0);
+      abrir();
+    } else if (bootKeyRef.current !== chave) {
       bootKeyRef.current = chave;
       sessaoRef.current = null;
       setSessaoId(null);
@@ -577,6 +735,8 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     return () => {
       vivoRef.current = false;
       fechandoRef.current = true;
+      aguardandoAssentoRef.current = false;
+      limparTimerAssento();
       if (reconexaoRef.current !== null) {
         window.clearTimeout(reconexaoRef.current);
         reconexaoRef.current = null;
@@ -596,7 +756,82 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, alvo, roomId, buyIn, password, tentativa, demo]);
+  }, [user?.id, autenticacaoCarregando, alvo, roomId, buyIn, password, tentativa, demo]);
+
+  /* ---------------- polling de segurança da mesa (socket mudo) ---------------- */
+
+  // O `/ws/poker` continua sendo o caminho principal. Este polling de 5 s é a
+  // rede de segurança para socket morto/proxy que não entrega `poker_state`:
+  // fica quieto enquanto o socket está saudável, pausa em aba oculta e aplica
+  // só estado mais novo que o da tela (resposta atrasada não sobrescreve).
+  useEffect(() => {
+    if (demo || autenticacaoCarregando) return;
+    // Espectador assina sem sessão e também precisa do fallback; o jogador só
+    // entra no poll depois do buy-in (senão o estado da mesa não é dele).
+    const assistindo = !user;
+    const ativo = fase === 'mesa' || assistindo || (fase === 'carregando' && Boolean(sessaoId));
+    if (!ativo) return;
+
+    let vivo = true;
+
+    /** O REST só entra se for mais novo que o estado atual (ou se o socket caiu). */
+    const maisNovoQueATela = (bruto: EstadoOnline): boolean => {
+      const atual = estadoRef.current;
+      const socketFora = !conectadoRef.current || wsRef.current?.readyState !== WebSocket.OPEN;
+      if (!atual || socketFora) return true;
+      if (bruto.handNo !== atual.handNo) return bruto.handNo > atual.handNo;
+      const fimNovo = typeof bruto.turnEndsAt === 'number' ? bruto.turnEndsAt : null;
+      const fimAtual = turnoFimRef.current;
+      if (fimNovo === null) return false;
+      return fimAtual === null || fimNovo > fimAtual;
+    };
+
+    const consultar = async () => {
+      if (!vivo || pollingEmVooRef.current) return;
+      if (document.visibilityState === 'hidden') return;
+      // Socket saudável = aberto e com estado recente. Mudo por 10 s ou fechado
+      // (reconectando) libera o fetch.
+      const saudavel =
+        conectadoRef.current &&
+        wsRef.current?.readyState === WebSocket.OPEN &&
+        Date.now() - ultimoEstadoEmRef.current < SOCKET_MUDO_MS;
+      if (saudavel) return;
+
+      pollingEmVooRef.current = true;
+      try {
+        const resposta = await api.get<{ state?: EstadoOnline }>(
+          `/poker/tables/${encodeURIComponent(alvo)}/state`,
+        );
+        const bruto = resposta?.state;
+        if (!vivo || !bruto) return;
+        if (maisNovoQueATela(bruto)) aplicarEstadoRemoto(bruto);
+      } catch {
+        // Silencioso: o socket segue sendo a fonte principal e o backoff já
+        // reconecta. 429/erro de rede não viram aviso na mesa.
+      } finally {
+        pollingEmVooRef.current = false;
+      }
+    };
+
+    const id = window.setInterval(() => {
+      void consultar();
+    }, POLLING_MS);
+
+    // Volta da aba oculta/janela sem esperar o próximo tique.
+    const aoVoltar = () => {
+      if (document.visibilityState === 'visible') void consultar();
+    };
+    document.addEventListener('visibilitychange', aoVoltar);
+    window.addEventListener('focus', aoVoltar);
+
+    return () => {
+      vivo = false;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', aoVoltar);
+      window.removeEventListener('focus', aoVoltar);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, autenticacaoCarregando, user, fase, sessaoId, alvo, aplicarEstadoRemoto]);
 
   /* ---------------- relógio do turno (hora do servidor) ---------------- */
 
@@ -633,7 +868,14 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
   );
 
   const sentar = useCallback(() => {
-    sentouRef.current = true;
+    if (expectadorRef.current) {
+      mostrarAviso('Entre na sua conta para sentar nesta mesa.');
+      return;
+    }
+    if (!sessaoRef.current) {
+      mostrarAviso('Sua entrada ainda não foi confirmada. Tente de novo em instantes.');
+      return;
+    }
     if (!enviarMensagem({ t: 'poker_sit' })) {
       mostrarAviso('Sem conexão com a mesa. Tentando reconectar…');
     }
@@ -708,6 +950,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
 
   const heroi = estado?.seats.find((assento) => assento.isHero) ?? null;
   const ehVezDoHeroi = !!estado && estado.actor >= 0 && !!estado.seats[estado.actor]?.isHero;
+  const expectador = !user && !autenticacaoCarregando;
   const maoEncerrada = estado?.street === 'complete';
   const emJogo =
     !!estado &&
@@ -733,6 +976,7 @@ export function usePokerOnline(room: PokerRoom, tableId: string, password?: stri
     maoEncerrada,
     emJogo,
     conectado,
+    expectador,
     turnoRestanteMs: (estado?.actor ?? -1) >= 0 ? turnoRestanteMs : 0,
     turnoTotalMs: TURNO_MS_ONLINE,
     sacando,

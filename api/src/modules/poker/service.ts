@@ -158,6 +158,19 @@ export async function comprarEntrada(tx: any, userId: string, body: any) {
     throw new ErroPoker("valor_invalido");
   }
 
+  // Já existe sessão aberta nesta mesa? Reaproveita em vez de debitar de novo.
+  // Sem isso, cada clique em "entrar" (ou reload no meio) cobrava um buy-in novo
+  // e deixava a essência presa em sessões órfãs.
+  const [aberta] = await tx
+    .select()
+    .from(pokerSessions)
+    .where(and(eq(pokerSessions.userId, userId), eq(pokerSessions.roomId, roomId), eq(pokerSessions.status, "open")))
+    .limit(1);
+  if (aberta) {
+    const [carteiraAtual] = await tx.select().from(userWallets).where(eq(userWallets.userId, userId)).limit(1);
+    return { sessionId: aberta.id, ea: carteiraAtual?.ea ?? 0 };
+  }
+
   const carteira = await carteiraBloqueada(tx, userId);
   if (carteira.ea < buyIn) throw new ErroPoker("saldo_insuficiente");
 

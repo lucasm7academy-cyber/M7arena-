@@ -35,7 +35,7 @@ const MAX_PAYLOAD_BYTES = 8 * 1024;
 
 const pokerWss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 
-const socketUsuario = new Map<WebSocket, string>();
+const socketUsuario = new Map<WebSocket, string | null>();
 const socketMesa = new Map<WebSocket, string>();
 const assinantes = new Map<string, Set<WebSocket>>();
 const janelas = new Map<WebSocket, { inicio: number; contagem: number; avisado: boolean }>();
@@ -49,8 +49,10 @@ function erro(ws: WebSocket, code: string): void {
 }
 
 // ── Publicação: uma redação por jogador, nunca o estado cru ───────────────
-function enviarEstado(ws: WebSocket, mesaId: string, userId: string): void {
-  const state = snapshot(mesaId, userId);
+function enviarEstado(ws: WebSocket, mesaId: string, userId: string | null): void {
+  // Espectador (sem sessão) recebe a mesma redação de um jogador anônimo:
+  // nenhuma carta fechada, `voce: false` em todos os assentos.
+  const state = snapshot(mesaId, userId ?? "espectador");
   if (state) enviar(ws, { t: "poker_state", state });
 }
 
@@ -58,16 +60,15 @@ function publicarMesa(mesaId: string): void {
   const set = assinantes.get(mesaId);
   if (!set) return;
   for (const ws of set) {
-    const userId = socketUsuario.get(ws);
-    if (userId) enviarEstado(ws, mesaId, userId);
+    enviarEstado(ws, mesaId, socketUsuario.get(ws) ?? null);
   }
 }
 
 definirPublicador(publicarMesa);
 
 // ── Handshake ─────────────────────────────────────────────────────────────
-/** Chamado pelo realtime DEPOIS de validar Origin e sessão. */
-export function tratarUpgradePoker(req: IncomingMessage, socket: Duplex, userId: string): void {
+/** Chamado pelo realtime DEPOIS de validar Origin; `userId` nulo = espectador. */
+export function tratarUpgradePoker(req: IncomingMessage, socket: Duplex, userId: string | null): void {
   pokerWss.handleUpgrade(req, socket, Buffer.alloc(0), (ws) => {
     socketUsuario.set(ws, userId);
     pokerWss.emit("connection", ws, req);
@@ -105,11 +106,7 @@ function dentroDoLimite(ws: WebSocket): boolean {
 
 async function tratarMensagem(ws: WebSocket, raw: RawData): Promise<void> {
   if (!dentroDoLimite(ws)) return;
-  const userId = socketUsuario.get(ws);
-  if (!userId) {
-    ws.close();
-    return;
-  }
+  const userId = socketUsuario.get(ws) ?? null;
 
   let msg: any;
   try {
@@ -120,11 +117,14 @@ async function tratarMensagem(ws: WebSocket, raw: RawData): Promise<void> {
   }
 
   try {
+    // Espectador pode assinar (ver a mesa), nunca sentar ou agir.
     if (msg?.t === "poker_subscribe") await assinar(ws, userId, msg);
-    else if (msg?.t === "poker_sit") await sentar(ws, userId);
-    else if (msg?.t === "poker_action") agir(ws, userId, msg);
-    else if (msg?.t === "poker_leave") sair(ws, userId);
-    else erro(ws, "mensagem_invalida");
+    else if (msg?.t === "poker_sit" || msg?.t === "poker_action" || msg?.t === "poker_leave") {
+      if (!userId) erro(ws, "nao_autenticado");
+      else if (msg.t === "poker_sit") await sentar(ws, userId);
+      else if (msg.t === "poker_action") agir(ws, userId, msg);
+      else sair(ws, userId);
+    } else erro(ws, "mensagem_invalida");
   } catch (error: any) {
     if (error instanceof ErroPoker) {
       erro(ws, error.code);
@@ -158,7 +158,7 @@ async function garantirMesa(tableId: string): Promise<boolean> {
   return true;
 }
 
-async function assinar(ws: WebSocket, userId: string, msg: any): Promise<void> {
+async function assinar(ws: WebSocket, userId: string | null, msg: any): Promise<void> {
   const tableId = typeof msg?.tableId === "string" ? msg.tableId.trim() : "";
   if (!tableId || tableId.length > 40) {
     erro(ws, "mesa_invalida");

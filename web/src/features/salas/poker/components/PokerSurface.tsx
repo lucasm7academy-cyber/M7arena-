@@ -20,7 +20,7 @@ const STREET = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River
 const BOARD_LABEL = ['Flop', 'Flop', 'Flop', 'Turn', 'River'];
 
 /** Botão de vaga: vazio e “saí da vaga” compartilham ícone, texto e tamanho. */
-function BotaoVaga({ onClick, ariaLabel }: { onClick: () => void; ariaLabel: string }) {
+function BotaoVaga({ onClick, ariaLabel, rotulo = 'Entrar' }: { onClick: () => void; ariaLabel: string; rotulo?: string }) {
   return (
     <button
       type="button"
@@ -31,16 +31,18 @@ function BotaoVaga({ onClick, ariaLabel }: { onClick: () => void; ariaLabel: str
       <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/25 bg-black/40 text-white/50 transition-all group-hover:scale-105 group-hover:border-[#FFB700] group-hover:text-[#FFB700] sm:h-16 sm:w-16">
         <UserPlus className="h-6 w-6" aria-hidden="true" />
       </span>
-      <span className="text-[9px] font-black uppercase tracking-[0.14em]">Entrar</span>
+      <span className="max-w-[96px] text-center text-[9px] font-black uppercase leading-tight tracking-[0.14em]">{rotulo}</span>
     </button>
   );
 }
 
-export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs }: {
+export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs, rotuloVaga }: {
   state: EstadoMesaVisivel; pot: number; heroIconId?: number; onEmptySeat: (index: number) => void;
   heroAusente?: boolean; onHeroLeaveSeat?: () => void; onHeroSit?: () => void;
   /** Relógio do turno atual (ms do servidor), repassado ao assento da vez. */
   turnoRestanteMs?: number; turnoTotalMs?: number;
+  /** Texto da vaga livre (espectador usa “Entre para sentar”). */
+  rotuloVaga?: string;
 }) {
   const reduced = useReducedMotion();
   return (
@@ -85,7 +87,7 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
             // de entrar em vez do plaque vazio.
             return <div key={seat?.id ?? `empty-${index}`} className={`poker-seat-slot poker-seat-${index}`}>
               {!seat || seat.vazio ? (
-                <BotaoVaga onClick={() => onEmptySeat(index)} ariaLabel={`Assento ${index + 1} livre — sentar aqui`} />
+                <BotaoVaga onClick={() => onEmptySeat(index)} ariaLabel={`Assento ${index + 1} livre — sentar aqui`} rotulo={rotuloVaga} />
               ) : seat.isHero && heroAusente && onHeroSit ? (
                 <BotaoVaga onClick={onHeroSit} ariaLabel="Voltar para a sua vaga" />
               ) : (

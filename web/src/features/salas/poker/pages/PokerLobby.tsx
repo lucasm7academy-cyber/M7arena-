@@ -166,8 +166,9 @@ export default function PokerLobby() {
           <div><p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">Poker · Texas Hold'em</p><h1 className="mt-2 font-anton text-5xl uppercase italic leading-none tracking-tight sm:text-6xl">Sala M7</h1><p className="mt-3 max-w-lg text-sm leading-relaxed text-white/50">Mesas online abertas pela casa e pelos jogadores.<br className="hidden sm:block" /> O pote e as apostas se decidem a cada rodada.</p></div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-400/5 px-4 py-2"><EssenceIcon size={18} /><div><p className="text-[8px] font-black uppercase tracking-[0.2em] text-white/40">Seu saldo</p><p className="text-sm font-black tabular-nums text-cyan-200">{ea === null ? '—' : formatChips(ea)} EA</p></div></div>
-            <button type="button" onClick={() => user ? setCreating(true) : navigate('/login')} className="flex items-center gap-2 bg-emerald-400 px-4 py-3 text-[11px] font-black uppercase tracking-wider text-black transition hover:brightness-110" style={{ clipPath: CUT_BUTTON }}><Plus className="h-4 w-4" />Criar mesa</button>
-          </div>
+            {(user?.roles?.includes('admin') || user?.roles?.includes('proprietario')) && (
+              <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-2 bg-emerald-400 px-4 py-3 text-[11px] font-black uppercase tracking-wider text-black transition hover:brightness-110" style={{ clipPath: CUT_BUTTON }}><Plus className="h-4 w-4" />Criar mesa</button>
+            )}          </div>
         </header>
         <section aria-labelledby="poker-rooms-title">
           <div className="mb-4 flex items-center justify-between gap-3"><h2 id="poker-rooms-title" className="font-anton text-2xl uppercase tracking-tight">Mesas disponíveis</h2><button type="button" onClick={() => setReload((v) => v + 1)} disabled={loading} className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-white/50 hover:text-white disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Atualizar</button></div>
