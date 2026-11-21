@@ -87,7 +87,7 @@ export interface UsePokerRoom {
   tentarDeNovo: () => void;
 }
 
-export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
+export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial = 0): UsePokerRoom {
   const { user } = useAuth();
   const { perfil } = usePerfil();
 
@@ -163,6 +163,7 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
         stack: buyIn === 0 ? bb * 100 : buyIn,
         sb,
         bb,
+        heroSeat: assentoInicial,
       })));
       setFase('mesa');
       return;
@@ -230,6 +231,7 @@ export function usePokerRoom(room: PokerRoom, password?: string): UsePokerRoom {
           stack: buyIn === 0 ? bb * 100 : buyIn,
           sb,
           bb,
+          heroSeat: assentoInicial,
         });
 
         gravar(startHand(mesa));

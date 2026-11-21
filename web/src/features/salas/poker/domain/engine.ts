@@ -281,6 +281,8 @@ export interface TableConfig {
   stack: number;
   sb: number;
   bb: number;
+  /** Vaga escolhida pelo jogador (0..n); o resto da mesa se ajusta em volta. */
+  heroSeat?: number;
 }
 
 export const DEFAULT_BOTS: TableConfig['bots'] = [
@@ -293,40 +295,43 @@ export const DEFAULT_BOTS: TableConfig['bots'] = [
 
 export function createTable(config: TableConfig): PokerState {
   const bots = config.bots ?? DEFAULT_BOTS;
-  const seats: Seat[] = [
-    {
-      id: 'hero',
-      name: config.heroName || 'Você',
-      avatar: config.heroAvatar || 'M7',
-      tint: '#c8aa6e',
-      isHero: true,
-      bot: false,
-      style: 'balanced',
-      stack: config.stack,
-      bet: 0,
-      total: 0,
-      cards: [],
-      folded: false,
-      allIn: false,
-      hasActed: false,
-    },
-    ...bots.map((bot, i) => ({
-      id: `bot-${i}`,
-      name: bot.name,
-      avatar: bot.avatar,
-      tint: bot.tint,
-      isHero: false,
-      bot: true,
-      style: bot.style,
-      stack: config.stack,
-      bet: 0,
-      total: 0,
-      cards: [],
-      folded: false,
-      allIn: false,
-      hasActed: false,
-    })),
-  ];
+  const heroi: Seat = {
+    id: 'hero',
+    name: config.heroName || 'Você',
+    avatar: config.heroAvatar || 'M7',
+    tint: '#c8aa6e',
+    isHero: true,
+    bot: false,
+    style: 'balanced',
+    stack: config.stack,
+    bet: 0,
+    total: 0,
+    cards: [],
+    folded: false,
+    allIn: false,
+    hasActed: false,
+  };
+  const sentados: Seat[] = bots.map((bot, i) => ({
+    id: `bot-${i}`,
+    name: bot.name,
+    avatar: bot.avatar,
+    tint: bot.tint,
+    isHero: false,
+    bot: true,
+    style: bot.style,
+    stack: config.stack,
+    bet: 0,
+    total: 0,
+    cards: [],
+    folded: false,
+    allIn: false,
+    hasActed: false,
+  }));
+  // A vaga escolhida é só de apresentação: o herói entra no índice pedido,
+  // limitado ao tamanho da mesa (volta para 0 se vier inválido).
+  const vaga = Math.min(sentados.length, Math.max(0, Math.trunc(config.heroSeat ?? 0)));
+  sentados.splice(vaga, 0, heroi);
+  const seats = sentados;
 
   return {
     seats,

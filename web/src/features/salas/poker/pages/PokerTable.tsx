@@ -70,7 +70,7 @@ function Aviso({
 /* Mesa                                                              */
 /* ---------------------------------------------------------------- */
 
-function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
+function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
   const navigate = useNavigate();
   const { perfil } = usePerfil();
   const {
@@ -93,7 +93,7 @@ function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
     agir,
     sacar,
     tentarDeNovo,
-  } = usePokerRoom(room, password);
+  } = usePokerRoom(room, password, assentoInicial);
 
   const som = usePokerSound();
 
@@ -289,7 +289,13 @@ function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
           state={estado}
           pot={pote}
           heroIconId={perfil?.iconId}
-          onEmptySeat={() => toast('Você já está sentado nesta partida local.')}
+          onEmptySeat={(indice) => {
+            if (sessaoId) {
+              toast('Você já está sentado. Para trocar de vaga, saia da mesa e entre de novo escolhendo outra.');
+              return;
+            }
+            navigate(`/sala-m7/${room.id}?assento=${indice}`, { replace: true });
+          }}
           heroAusente={ausenteDaVaga}
           onHeroSit={() => setAusenteDaVaga(false)}
           onHeroLeaveSeat={() => {
@@ -488,6 +494,11 @@ export default function PokerTable() {
   const navigate = useNavigate();
   const { roomId } = useParams<{ roomId: string }>();
   const location = useLocation();
+  // Vaga escolhida vem da URL (`?assento=N`); inválida volta para a 0.
+  const assentoDaUrl = (() => {
+    const bruto = Number(new URLSearchParams(location.search).get('assento') ?? '0');
+    return Number.isFinite(bruto) ? Math.min(5, Math.max(0, Math.trunc(bruto))) : 0;
+  })();
   const [rooms, setRooms] = useState<LobbyRoom[]>(POKER_ROOMS);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
@@ -551,7 +562,12 @@ export default function PokerTable() {
       className="fixed inset-x-0 bottom-0 top-[68px] z-30 flex flex-col bg-transparent text-white md:top-16"
       aria-label={`Mesa ${mesa.name}`}
     >
-      <Mesa key={mesa.id} room={mesa} password={password} />
+      <Mesa
+        key={`${mesa.id}-${assentoDaUrl}`}
+        room={mesa}
+        password={password}
+        assentoInicial={assentoDaUrl}
+      />
     </main>
   );
 }
