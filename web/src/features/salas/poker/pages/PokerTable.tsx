@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, DoorOpen, Play, RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
+import { ArrowLeft, DoorOpen, History, Play, RefreshCw, ShieldAlert, Volume2, VolumeX, WifiOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { formatChips } from '../domain/engine';
 import { POKER_ROOMS, type PokerRoom } from '../domain/lobby-data';
 import { usePokerRoom } from '../hooks/usePokerRoom';
+import { usePokerSound } from '../hooks/usePokerSound';
 import { ActionBar } from '../components/ActionBar';
 import { HandLog } from '../components/HandLog';
 import { EssenceIcon } from '../components/EssenceIcon';
@@ -94,7 +95,16 @@ function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
     tentarDeNovo,
   } = usePokerRoom(room, password);
 
+  const som = usePokerSound();
+
+  // Efeito sonoro por ação: ficha ao apostar, vitória ao fechar a mão.
+  const agirComSom = useCallback((acao: Parameters<typeof agir>[0]) => {
+    som.tocar(acao.type === 'fold' ? 'erro' : 'ficha');
+    return agir(acao);
+  }, [agir, som]);
+
   const [saidaAberta, setSaidaAberta] = useState(false);
+  const [ausenteDaVaga, setAusenteDaVaga] = useState(false);
 
   // Sair pelo navegador/fechar a aba não pode passar silencioso: a sessão da
   // mesa fica aberta no servidor até o cashout.
@@ -250,13 +260,45 @@ function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
             </h1>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2">
           <span className="hidden items-center gap-1.5 text-xs font-bold text-white/70 sm:flex"><EssenceIcon size={14} />{ea === null ? '—' : formatChips(ea)} EA</span>
-          <details className="relative"><summary className="cursor-pointer text-[10px] font-bold uppercase tracking-wider text-white/60">Histórico</summary><div className="absolute right-0 top-8 w-[280px] shadow-2xl"><HandLog log={estado.log} handNo={estado.handNo} /></div></details>
+          <details className="relative">
+            <summary
+              aria-label="Histórico de mãos"
+              title="Histórico"
+              className="grid h-9 w-9 cursor-pointer list-none place-items-center rounded-[4px] border border-white/12 bg-white/[0.04] text-white/65 transition-colors hover:border-[#FFB700]/50 hover:text-[#FFB700] [&::-webkit-details-marker]:hidden"
+            >
+              <History className="h-4 w-4" />
+            </summary>
+            <div className="absolute right-0 top-11 z-50 w-[280px] shadow-2xl"><HandLog log={estado.log} handNo={estado.handNo} /></div>
+          </details>
+          <button
+            type="button"
+            onClick={som.alternar}
+            aria-pressed={som.mudo}
+            aria-label={som.mudo ? 'Ativar som da mesa' : 'Silenciar som da mesa'}
+            title={som.mudo ? 'Ativar som' : 'Silenciar som'}
+            className="grid h-9 w-9 place-items-center rounded-[4px] border border-white/12 bg-white/[0.04] text-white/65 transition-colors hover:border-[#FFB700]/50 hover:text-[#FFB700]"
+          >
+            {som.mudo ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
         </div>
       </header>
       <main className="poker-main">
-        <PokerSurface state={estado} pot={pote} heroIconId={perfil?.iconId} onEmptySeat={() => toast('Você já está sentado nesta partida local.')} />
+        <PokerSurface
+          state={estado}
+          pot={pote}
+          heroIconId={perfil?.iconId}
+          onEmptySeat={() => toast('Você já está sentado nesta partida local.')}
+          heroAusente={ausenteDaVaga}
+          onHeroSit={() => setAusenteDaVaga(false)}
+          onHeroLeaveSeat={() => {
+            // Sair da vaga: desiste da mão em curso, mas segue na sala.
+            if (emJogo && !maoEncerrada) agirComSom({ type: 'fold' });
+            setAusenteDaVaga(true);
+            toast('Você saiu da vaga e continua na sala.');
+          }}
+        />
             {/* HUD: ação ou espera */}
             <div className="poker-console">
               <AnimatePresence mode="wait" initial={false}>
@@ -360,7 +402,7 @@ function Mesa({ room, password }: { room: PokerRoom; password?: string }) {
                       pot={pote}
                       bb={room.bb}
                       heroBet={heroi.bet}
-                      onAction={agir}
+                      onAction={agirComSom}
                     />
                   </motion.div>
                 )}

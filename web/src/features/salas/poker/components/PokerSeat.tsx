@@ -6,6 +6,7 @@ import { EssenceIcon } from './EssenceIcon';
 import { PlayingCard } from './PlayingCard';
 import { useState } from 'react';
 import { buildProfileIconUrl } from '../../../../api/riot';
+import { LogOut } from 'lucide-react';
 
 const STYLE_LABEL: Record<Seat['style'], string> = {
   tight: 'Apertado',
@@ -23,6 +24,8 @@ export interface PokerSeatProps {
   iconId?: number;
   className?: string;
   style?: React.CSSProperties;
+  /** Só no assento do herói: abre o botão de sair da vaga (permanece na sala). */
+  onLeaveSeat?: () => void;
 }
 
 export function PokerSeat({
@@ -34,6 +37,7 @@ export function PokerSeat({
   iconId,
   className = '',
   style,
+  onLeaveSeat,
 }: PokerSeatProps) {
   const semFichas = seat.stack <= 0;
   const revelar = seat.isHero || showdown;
@@ -59,12 +63,24 @@ export function PokerSeat({
       aria-label={descricao}
       style={style}
       className={[
-        'relative flex w-full flex-col items-center gap-1 transition-opacity duration-300',
+        'group relative flex w-full flex-col items-center gap-1 transition-opacity duration-300',
         apagado ? 'opacity-45 grayscale' : '',
         semFichas && !apagado ? 'opacity-70' : '',
         className,
       ].join(' ')}
     >
+      {/* Sair da vaga: só no próprio assento, e só ao passar o mouse/focar. */}
+      {onLeaveSeat && !apagado && (
+        <button
+          type="button"
+          onClick={onLeaveSeat}
+          aria-label="Sair da vaga (continua na sala)"
+          title="Sair da vaga"
+          className="absolute -top-1 right-0 z-40 grid h-6 w-6 place-items-center rounded-full border border-white/25 bg-black/85 text-white/60 opacity-0 transition-all duration-150 hover:border-red-400/70 hover:text-red-300 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFB700] group-hover:opacity-100"
+        >
+          <LogOut className="h-3 w-3" aria-hidden="true" />
+        </button>
+      )}
       {/* Aposta da rua */}
       {seat.bet > 0 && (
         <motion.div
@@ -79,16 +95,25 @@ export function PokerSeat({
         </motion.div>
       )}
 
-      {/* Cartas acima da plaquinha */}
-      {seat.cards.length > 0 && !apagado && (
-        <div className="poker-seat-hand mb-1 flex items-end justify-center">
-          {seat.cards.map((card, i) => (
-            <div key={card.id} className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}>
-              <PlayingCard card={card} faceDown={!revelar} size="md" />
-            </div>
-          ))}
-        </div>
-      )}
+        {/* Duas cartas abertas em leque, como no pôquer clássico. */}
+        {seat.cards.length > 0 && !apagado && (
+          <div className="poker-seat-hand mb-1 flex items-end justify-center">
+            {seat.cards.map((card, i) => (
+              <div
+                key={card.id}
+                className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}
+                style={{
+                  transform: seat.cards.length === 2
+                    ? `rotate(${i === 0 ? -9 : 9}deg) translateY(${i === 0 ? 1 : 0}px)`
+                    : undefined,
+                  transformOrigin: '50% 100%',
+                }}
+              >
+                <PlayingCard card={card} faceDown={!revelar} size="md" />
+              </div>
+            ))}
+          </div>
+        )}
 
       {/* Ícone + nick + stack no MESMO card (padrão do site) */}
       <div className="poker-seat-plaque relative flex w-full max-w-[152px] items-center gap-1.5 rounded-[3px] border border-white/10 bg-black/85 px-1.5 py-1 text-left backdrop-blur-sm">

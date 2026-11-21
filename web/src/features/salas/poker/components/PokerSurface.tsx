@@ -14,8 +14,9 @@ const STREET = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River
 /** Rótulo de cada vaga do board: três do flop, uma do turn, uma do river. */
 const BOARD_LABEL = ['Flop', 'Flop', 'Flop', 'Turn', 'River'];
 
-export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
+export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit }: {
   state: PokerState; pot: number; heroIconId?: number; onEmptySeat: () => void;
+  heroAusente?: boolean; onHeroLeaveSeat?: () => void; onHeroSit?: () => void;
 }) {
   const reduced = useReducedMotion();
   return (
@@ -30,13 +31,10 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
             <radialGradient id="m7-felt" cx=".5" cy=".44" r=".65">
               <stop stopColor="#125234" /><stop offset=".65" stopColor="#09351f" /><stop offset="1" stopColor="#03180e" />
             </radialGradient>
-            <pattern id="m7-felt-grain" width="4" height="4" patternUnits="userSpaceOnUse">
-              <circle cx="1" cy="1" r=".45" fill="#fff" opacity=".05" />
-            </pattern>
           </defs>
           <path d={RAIL} fill="url(#m7-rail)" stroke="#b58530" strokeWidth="2" />
           <path d={FELT} stroke="#050b08" strokeWidth="15" fill="url(#m7-felt)" />
-          <path d={FELT} fill="url(#m7-felt-grain)" stroke="#FFB700" strokeOpacity=".35" strokeWidth="2" />
+          <path d={FELT} fill="none" stroke="#FFB700" strokeOpacity=".35" strokeWidth="2" />
         </svg>
         <div className="poker-watermark-row" aria-hidden>
           <span className="poker-watermark-spade">♠</span>
@@ -59,7 +57,13 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           {Array.from({ length: 6 }, (_, index) => {
             const seat = state.seats[index];
             return <div key={seat?.id ?? `empty-${index}`} className={`poker-seat-slot poker-seat-${index}`}>
-              {seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} /> :
+              {seat && seat.isHero && heroAusente ? (
+                <button type="button" onClick={onHeroSit} aria-label="Voltar para a sua vaga"
+                  className="poker-empty flex flex-col items-center gap-1 text-white/45 transition-colors hover:text-[#FFB700]">
+                  <span className="grid h-12 w-12 place-items-center rounded-full border border-dashed border-current text-[10px] font-black uppercase">—</span>
+                  <span className="text-[9px] font-black uppercase tracking-[0.14em]">Sentar</span>
+                </button>
+              ) : seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} /> :
                 <button type="button" onClick={onEmptySeat} aria-label={`Assento ${index + 1} livre — entrar`}
                   className="poker-empty grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/25 bg-black/40 text-white/50 transition-all hover:scale-105 hover:border-[#FFB700] hover:text-[#FFB700] sm:h-16 sm:w-16">
                   <UserPlus className="h-6 w-6" aria-hidden="true" />
@@ -68,7 +72,7 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           })}
         </div>
         <div className="poker-board absolute z-20 flex flex-col items-center gap-2">
-          <div className="flex items-center gap-2 rounded-md border border-[#FFB700]/35 bg-black/80 px-3 py-1 shadow-lg" aria-label={`Pote: ${formatChips(pot)} EA`}>
+          <div className="flex items-center gap-2 rounded-md border border-[#FFB700]/45 bg-[#0b2a1c]/85 px-3 py-1 shadow-lg backdrop-blur-sm" aria-label={`Pote: ${formatChips(pot)} EA`}>
             <span className="text-[9px] font-black uppercase tracking-[.16em] text-white/60">Pote</span>
             <EssenceIcon size={15} /><span className="text-sm font-black tabular-nums text-[#FFB700]">{formatChips(pot)}</span>
           </div>
