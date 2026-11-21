@@ -76,6 +76,40 @@ export async function criarMesa(tx: any, userId: string, body: any) {
 
 export const STACK_MAX = 2_000_000;
 
+/**
+ * GET /api/poker/tables — mesas online abertas e públicas com ocupação real.
+ * Só salas persistidas em `poker_rooms`: a mesa da casa `m7` continua no fluxo
+ * do cliente até a fase 2. `ocupados` conta sessões abertas por `roomId`.
+ */
+export async function listarMesasOnline(tx: any) {
+  const ocupacao = await tx.select({ roomId: pokerSessions.roomId, seated: count() })
+    .from(pokerSessions).where(eq(pokerSessions.status, "open")).groupBy(pokerSessions.roomId);
+  const sentados = new Map<string, number>(ocupacao.map((r: any) => [r.roomId, Number(r.seated)]));
+  const rows = await tx.select().from(pokerRooms)
+    .where(and(eq(pokerRooms.status, "open"), eq(pokerRooms.isPrivate, false)))
+    .orderBy(desc(pokerRooms.createdAt));
+  return rows.map((room: any) => ({
+    id: room.id, name: room.name, sb: room.sb, bb: room.bb, buyIn: room.buyIn,
+    seats: room.seats, ocupados: sentados.get(room.id) ?? 0, status: room.status,
+  }));
+}
+
+/**
+ * POST /api/poker/tables — mesa online pública. Reusa as validações da criação
+ * de sala (nome, par de blinds da allowlist, lugares 2..6); o buy-in é
+ * calculado pelo servidor (100 * bb) e não vem do corpo.
+ */
+export async function criarMesaOnline(tx: any, userId: string, body: any) {
+  const [dono] = await tx.select({ nome: users.displayName }).from(users)
+    .where(eq(users.id, userId)).limit(1);
+  const informado = typeof body?.name === "string" ? body.name.trim() : "";
+  const nome = informado || `Mesa de ${dono?.nome ?? "Jogador"}`.slice(0, 40);
+  return criarMesa(tx, userId, {
+    name: nome, sb: body?.sb, bb: body?.bb, seats: body?.seats,
+    isPrivate: false, valendoEssencia: true,
+  });
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class ErroPoker extends Error {

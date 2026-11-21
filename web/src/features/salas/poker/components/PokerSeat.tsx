@@ -26,6 +26,10 @@ export interface PokerSeatProps {
   style?: React.CSSProperties;
   /** Só no assento do herói: abre o botão de sair da vaga (permanece na sala). */
   onLeaveSeat?: () => void;
+  /** Tempo restante do turno (ms) — só no assento da vez. */
+  turnoRestanteMs?: number | null;
+  /** Duração total do turno (ms) para calcular a barra. */
+  turnoTotalMs?: number;
 }
 
 export function PokerSeat({
@@ -38,6 +42,8 @@ export function PokerSeat({
   className = '',
   style,
   onLeaveSeat,
+  turnoRestanteMs,
+  turnoTotalMs,
 }: PokerSeatProps) {
   const semFichas = seat.stack <= 0;
   const revelar = seat.isHero || showdown;
@@ -45,6 +51,13 @@ export function PokerSeat({
   const semMovimento = useReducedMotion();
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   const iconUrl = iconId !== undefined ? buildProfileIconUrl(iconId) : null;
+
+  // Barra de turno: âmbar enquanto há tempo, vermelha nos últimos 5 s.
+  const turnoFracao =
+    typeof turnoRestanteMs === 'number' && turnoTotalMs
+      ? Math.max(0, Math.min(1, turnoRestanteMs / turnoTotalMs))
+      : null;
+  const turnoUrgente = typeof turnoRestanteMs === 'number' && turnoRestanteMs <= 5000;
 
   const descricao = [
     `Assento de ${seat.name}`,
@@ -156,6 +169,21 @@ export function PokerSeat({
             aria-label="Botão do dealer"
           >
             D
+          </span>
+        )}
+
+        {turnoFracao !== null && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] overflow-hidden rounded-b-[3px] bg-white/10"
+          >
+            <span
+              className={`block h-full ${turnoUrgente ? 'bg-red-500' : 'bg-[#FFB700]'}`}
+              style={{
+                width: `${turnoFracao * 100}%`,
+                transition: 'width 250ms linear, background-color 200ms linear',
+              }}
+            />
           </span>
         )}
       </div>

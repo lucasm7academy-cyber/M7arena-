@@ -10,13 +10,15 @@ export interface ActionBarProps {
   onAction: (action: Action) => void;
   disabled?: boolean;
   waitingFor?: string;
+  /** Segundos restantes do turno (relógio do servidor). */
+  restanteS?: number | null;
 }
 const CUT = 'polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)';
 function roundToStep(value: number, step: number) {
   const s = Math.max(1, Math.round(step));
   return Math.max(s, Math.round(value / s) * s);
 }
-export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false, waitingFor }: ActionBarProps) {
+export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false, waitingFor, restanteS }: ActionBarProps) {
   const min = legal?.minRaiseTo ?? 0;
   const max = legal?.maxRaiseTo ?? 0;
   const step = Math.max(1, Math.round(bb));
@@ -36,7 +38,8 @@ export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false,
     <section aria-label="Console de ações" className="border border-white/12 bg-[rgba(13,13,13,.96)] p-2.5 shadow-[0_10px_40px_#0009] sm:p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
         <span role="status" className={locked ? 'text-white/55' : 'font-bold text-[#FFB700]'}>
-          {locked ? `Aguardando ${waitingFor ?? 'a mesa'}` : '● Sua vez de agir'}
+          {locked ? `Aguardando ${waitingFor ?? 'a mesa'}` : 'Sua vez'}
+          {typeof restanteS === 'number' && <span aria-hidden> · {restanteS}s</span>}
         </span>
         <span className="flex items-center gap-1.5 text-white/60">Pote <EssenceIcon size={11} />{formatChips(pot)}<span className="mx-1 text-white/20">/</span>A pagar <EssenceIcon size={11} />{locked ? '—' : formatChips(call)}</span>
       </div>

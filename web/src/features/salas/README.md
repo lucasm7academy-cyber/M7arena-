@@ -62,6 +62,25 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   dealer button dourado e verso com brasão M7. [PokerDealer](poker/components/PokerDealer.tsx)
   preserva Twisted Fate e os quatro estados `idle/deal/showdown/result`.
   Fundo preto, halos ciano/rosa e vidro dão continuidade às entradas neon.
+- Turno de 30 s (`TURNO_MS` em [usePokerRoom](poker/hooks/usePokerRoom.ts)),
+  contado no **relógio do servidor**: a mesa lê `timestamp` de `GET /api/health`
+  ao montar e a cada nova mão, registra em
+  [clockSync](../../lib/clockSync.ts) e recalcula o restante com `agoraServidor()`
+  (nunca `Date.now()` direto). Um intervalo de 250 ms atualiza
+  `turnoRestanteMs`; o assento da vez mostra barra âmbar que fica vermelha nos
+  últimos 5 s e o [ActionBar](poker/components/ActionBar.tsx) escreve
+  `Sua vez · Ns` ou `Aguardando <nome> · Ns`. Ao zerar, o herói age sozinho
+  (check gratuito ou fold) e o log registra `tempo esgotado`; bots seguem o
+  próprio timer e o relógio é apenas reiniciado quando `actor` muda. Falha de
+  `/api/health` mantém o offset atual — com offset zero, o tempo cai no relógio
+  local sem bloquear a mesa.
+- Mão encerrada com `awards` exibe aviso de 4 s (`role="status"`,
+  `pointer-events-none`) na mesa: `"<Nome> levou <valor> EA · <tipo de mão>"`,
+  usando `seat.shown`/`HAND_LABEL` do motor. Split lista os nomes e rotula
+  `levaram`; vitória por fold (sem `shown`) informa `todos foldaram`.
+- A vaga do herói que saiu (“Entrar”) usa o mesmo ícone `UserPlus` e o mesmo
+  tamanho/estilo do botão de vaga livre (`h-14 w-14` / `sm:h-16 sm:w-16`); o
+  assento vazio continua `UserPlus` + “Entrar”.
 - Loja de cosméticos fica recolhida em uma seção secundária “em breve”; nenhuma
   compra é simulada e os botões permanecem desabilitados.
 

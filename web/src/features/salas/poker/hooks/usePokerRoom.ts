@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { usePerfil } from '../../../../contexts/PerfilContext';
 import { api } from '../../../../lib/api';
+import { agoraServidor, registrarServerTime } from '../../../../lib/clockSync';
 import {
   act,
   botAction,
@@ -21,6 +22,9 @@ import {
 import type { PokerRoom } from '../domain/lobby-data';
 
 export type PokerPhase = 'login' | 'carregando' | 'sem-saldo' | 'erro' | 'mesa';
+
+/** Duração do turno de cada jogador (herói ou bot), contada no relógio do servidor. */
+export const TURNO_MS = 30_000;
 
 export interface ResultadoSaque {
   ok: boolean;
@@ -78,6 +82,9 @@ export interface UsePokerRoom {
   ehVezDoHeroi: boolean;
   maoEncerrada: boolean;
   emJogo: boolean;
+  /** Tempo restante do turno atual em ms (0 quando não há turno ativo). */
+  turnoRestanteMs: number;
+  turnoTotalMs: number;
   sacando: boolean;
   erroSaque: string | null;
   nomeHeroi: string;
@@ -103,9 +110,15 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
   const [sacando, setSacando] = useState(false);
   const [erroSaque, setErroSaque] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
+  const [turnoInicio, setTurnoInicio] = useState<number | null>(null);
+  const [turnoRestanteMs, setTurnoRestanteMs] = useState(TURNO_MS);
 
   const bootKeyRef = useRef<string | null>(null);
   const sacandoRef = useRef(false);
+  /** Último par (mão, ator) já processado pelo relógio de turno. */
+  const relogioRef = useRef<{ mao: number; ator: number }>({ mao: -1, ator: -1 });
+  /** Turno que já sofreu ação automática por tempo esgotado. */
+  const autoTurnoRef = useRef<string | null>(null);
 
   const bump = useCallback(() => setVersao((v) => v + 1), []);
   const gravar = useCallback(
@@ -115,6 +128,27 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
     },
     [bump],
   );
+
+  // Relógio único: `/api/health` devolve o `timestamp` do servidor (ISO). Se a
+  // rota falhar, o offset atual permanece (0 no primeiro acesso) e os timers
+  // caem no `Date.now()` embutido em `agoraServidor()`, sem quebrar a mesa.
+  const sincronizarRelogio = useCallback(async () => {
+    try {
+      const resposta = await api.get<{ timestamp?: string }>('/health');
+      const timestamp = resposta?.timestamp ? new Date(resposta.timestamp).getTime() : NaN;
+      if (!Number.isFinite(timestamp)) return;
+      const antes = agoraServidor();
+      registrarServerTime(timestamp);
+      // A medição pode chegar no meio de um turno: desloca o início junto com
+      // o offset para o tempo restante não saltar.
+      const delta = agoraServidor() - antes;
+      if (delta !== 0) {
+        setTurnoInicio((atual) => (atual === null ? atual : atual + delta));
+      }
+    } catch {
+      /* sem health, segue no relógio local já sincronizado (ou zerado) */
+    }
+  }, []);
 
   const nomeHeroi = perfil?.nome?.trim() || user?.email?.split('@')[0] || 'Você';
   const iniciaisHeroi =
@@ -292,6 +326,78 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
     return () => window.clearTimeout(timer);
   }, [versao, fase, gravar]);
 
+  /* ---------------- relógio do turno (30 s, hora do servidor) ---------------- */
+
+  // Um único intervalo de 250 ms recalcula o restante; nada de timer por frame.
+  // O início é fixado quando (mão, ator) muda e o `/api/health` é relido a cada
+  // nova mão para não acumular deriva entre cliente e VPS.
+  useEffect(() => {
+    if (fase !== 'mesa') return;
+    const estado = estadoRef.current;
+    if (!estado) return;
+
+    const anterior = relogioRef.current;
+    const maoMudou = estado.handNo !== anterior.mao;
+    const atorMudou = estado.actor !== anterior.ator;
+    relogioRef.current = { mao: estado.handNo, ator: estado.actor };
+
+    if (maoMudou) void sincronizarRelogio();
+
+    if (estado.actor < 0) {
+      setTurnoInicio(null);
+      setTurnoRestanteMs(TURNO_MS);
+      return;
+    }
+
+    if (maoMudou || atorMudou) {
+      autoTurnoRef.current = null;
+      setTurnoInicio(agoraServidor());
+      setTurnoRestanteMs(TURNO_MS);
+    }
+  }, [versao, fase, sincronizarRelogio]);
+
+  useEffect(() => {
+    if (fase !== 'mesa' || turnoInicio === null) return;
+
+    const tick = () => {
+      const restante = Math.max(0, TURNO_MS - (agoraServidor() - turnoInicio));
+      setTurnoRestanteMs(restante);
+      if (restante > 0) return;
+
+      const estado = estadoRef.current;
+      if (!estado || estado.actor < 0) return;
+      const assento = estado.seats[estado.actor];
+      // Bots agem sozinhos: ao zerar aqui, só o timer é encerrado e ele é
+      // reiniciado quando o `actor` mudar.
+      if (!assento?.isHero) return;
+
+      // Blindagem contra o intervalo repetir a ação antes do novo ator chegar.
+      const chave = `${estado.handNo}:${estado.actor}`;
+      if (autoTurnoRef.current === chave) return;
+      autoTurnoRef.current = chave;
+
+      const acao: Action = legalActions(estado).canCheck ? { type: 'check' } : { type: 'fold' };
+      const novo = act(estado, acao);
+      novo.log = [
+        {
+          id: (novo.log[0]?.id ?? 0) + 1,
+          seatId: assento.id,
+          kind: 'system' as const,
+          text: `${assento.name} — tempo esgotado: ${acao.type === 'check' ? 'mesa' : 'fold'} automático`,
+        },
+        ...novo.log,
+      ].slice(0, 40);
+
+      setTurnoInicio(null);
+      setTurnoRestanteMs(0);
+      gravar(novo);
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [fase, turnoInicio, gravar]);
+
   /* ---------------- ações ---------------- */
 
   const novaMao = useCallback(() => {
@@ -398,6 +504,8 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
     ehVezDoHeroi,
     maoEncerrada,
     emJogo,
+    turnoRestanteMs,
+    turnoTotalMs: TURNO_MS,
     sacando,
     erroSaque,
     nomeHeroi,

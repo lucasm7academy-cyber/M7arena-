@@ -14,9 +14,28 @@ const STREET = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River
 /** Rótulo de cada vaga do board: três do flop, uma do turn, uma do river. */
 const BOARD_LABEL = ['Flop', 'Flop', 'Flop', 'Turn', 'River'];
 
-export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit }: {
+/** Botão de vaga: vazio e “saí da vaga” compartilham ícone, texto e tamanho. */
+function BotaoVaga({ onClick, ariaLabel }: { onClick: () => void; ariaLabel: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      className="poker-empty group flex flex-col items-center gap-1 text-white/45 transition-colors hover:text-[#FFB700]"
+    >
+      <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/25 bg-black/40 text-white/50 transition-all group-hover:scale-105 group-hover:border-[#FFB700] group-hover:text-[#FFB700] sm:h-16 sm:w-16">
+        <UserPlus className="h-6 w-6" aria-hidden="true" />
+      </span>
+      <span className="text-[9px] font-black uppercase tracking-[0.14em]">Entrar</span>
+    </button>
+  );
+}
+
+export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs }: {
   state: PokerState; pot: number; heroIconId?: number; onEmptySeat: (index: number) => void;
   heroAusente?: boolean; onHeroLeaveSeat?: () => void; onHeroSit?: () => void;
+  /** Relógio do turno atual (ms do servidor), repassado ao assento da vez. */
+  turnoRestanteMs?: number; turnoTotalMs?: number;
 }) {
   const reduced = useReducedMotion();
   return (
@@ -57,17 +76,10 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
           {Array.from({ length: 6 }, (_, index) => {
             const seat = state.seats[index];
             return <div key={seat?.id ?? `empty-${index}`} className={`poker-seat-slot poker-seat-${index}`}>
-              {seat && seat.isHero && heroAusente ? (
-                <button type="button" onClick={onHeroSit} aria-label="Voltar para a sua vaga"
-                  className="poker-empty flex flex-col items-center gap-1 text-white/45 transition-colors hover:text-[#FFB700]">
-                  <span className="grid h-12 w-12 place-items-center rounded-full border border-dashed border-current text-[10px] font-black uppercase">—</span>
-                  <span className="text-[9px] font-black uppercase tracking-[0.14em]">Sentar</span>
-                </button>
-              ) : seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} /> :
-                <button type="button" onClick={() => onEmptySeat(index)} aria-label={`Assento ${index + 1} livre — sentar aqui`}
-                  className="poker-empty grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/25 bg-black/40 text-white/50 transition-all hover:scale-105 hover:border-[#FFB700] hover:text-[#FFB700] sm:h-16 sm:w-16">
-                  <UserPlus className="h-6 w-6" aria-hidden="true" />
-                </button>}
+              {seat && seat.isHero && heroAusente && onHeroSit ? (
+                <BotaoVaga onClick={onHeroSit} ariaLabel="Voltar para a sua vaga" />
+              ) : seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} turnoRestanteMs={state.actor === index ? turnoRestanteMs : null} turnoTotalMs={turnoTotalMs} /> :
+                <BotaoVaga onClick={() => onEmptySeat(index)} ariaLabel={`Assento ${index + 1} livre — sentar aqui`} />}
             </div>;
           })}
         </div>

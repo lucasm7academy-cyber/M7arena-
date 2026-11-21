@@ -1,7 +1,7 @@
 // Mesa da Sala M7 (/sala-m7/:roomId): feltro, assentos, board, HUD de ação,
 // histórico e o caixa da essência. O servidor só decide buy-in e cashout; as
 // mãos rodam no motor local contra os bots da casa.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowLeft, DoorOpen, History, Play, RefreshCw, ShieldAlert, Volume2, VolumeX, WifiOff } from 'lucide-react';
@@ -86,6 +86,8 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
     ehVezDoHeroi,
     maoEncerrada,
     emJogo,
+    turnoRestanteMs,
+    turnoTotalMs,
     sacando,
     erroSaque,
     sessaoId,
@@ -105,6 +107,39 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
 
   const [saidaAberta, setSaidaAberta] = useState(false);
   const [ausenteDaVaga, setAusenteDaVaga] = useState(false);
+
+  // Aviso da mão vencida: "Fulano levou 120 EA · Full house". O texto é
+  // derivado do resultado do motor (`awards` + `seat.shown`) e some sozinho.
+  const textoVencedor = useMemo(() => {
+    if (!estado || estado.street !== 'complete' || estado.awards.length === 0) return null;
+    const ganhadores = estado.awards.map((premio) => {
+      const assento = estado.seats.find((s) => s.id === premio.seatId);
+      return {
+        nome: assento?.name ?? 'Jogador',
+        valor: premio.amount,
+        mao: assento?.shown ?? null,
+      };
+    });
+    const nomes = Array.from(new Set(ganhadores.map((g) => g.nome)));
+    const total = ganhadores.reduce((soma, g) => soma + g.valor, 0);
+    const tipos = Array.from(
+      new Set(ganhadores.map((g) => g.mao).filter((mao): mao is string => !!mao)),
+    );
+    const detalhe = tipos.length ? tipos.join(' / ') : 'todos foldaram';
+    return `${nomes.join(' e ')} ${nomes.length > 1 ? 'levaram' : 'levou'} ${formatChips(total)} EA · ${detalhe}`;
+  }, [estado, versao]);
+
+  const [avisoVencedor, setAvisoVencedor] = useState(false);
+
+  useEffect(() => {
+    if (!textoVencedor) {
+      setAvisoVencedor(false);
+      return;
+    }
+    setAvisoVencedor(true);
+    const timer = window.setTimeout(() => setAvisoVencedor(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [textoVencedor]);
 
   // Sair pelo navegador/fechar a aba não pode passar silencioso: a sessão da
   // mesa fica aberta no servidor até o cashout.
@@ -245,6 +280,7 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
   }
 
   const assentoDaVez = estado.actor >= 0 ? estado.seats[estado.actor] : null;
+  const segundosTurno = estado.actor >= 0 ? Math.ceil(turnoRestanteMs / 1000) : null;
   const lucroDaMao = (heroi.won ?? 0) - heroi.total;
   const semFichas = heroi.stack <= 0;
 
@@ -284,6 +320,22 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
           </button>
         </div>
       </header>
+      <AnimatePresence>
+        {avisoVencedor && textoVencedor && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22 }}
+            className="pointer-events-none fixed left-1/2 top-[76px] z-50 -translate-x-1/2 rounded-[4px] border border-[#FFB700]/55 bg-[rgba(10,10,10,0.92)] px-4 py-2 text-center text-[12px] font-bold text-white shadow-[0_10px_30px_#0009] backdrop-blur-sm"
+          >
+            <span className="mr-1.5 text-[#FFB700]">♠</span>
+            {textoVencedor}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <main className="poker-main">
         <PokerSurface
           state={estado}
@@ -298,6 +350,8 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
           }}
           heroAusente={ausenteDaVaga}
           onHeroSit={() => setAusenteDaVaga(false)}
+          turnoRestanteMs={estado.actor >= 0 ? turnoRestanteMs : undefined}
+          turnoTotalMs={turnoTotalMs}
           onHeroLeaveSeat={() => {
             // Sair da vaga: desiste da mão em curso, mas segue na sala.
             if (emJogo && !maoEncerrada) agirComSom({ type: 'fold' });
@@ -405,6 +459,7 @@ function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; passwor
                       legal={legal}
                       disabled={!ehVezDoHeroi}
                       waitingFor={assentoDaVez?.name}
+                      restanteS={segundosTurno}
                       pot={pote}
                       bb={room.bb}
                       heroBet={heroi.bet}

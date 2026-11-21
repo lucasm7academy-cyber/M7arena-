@@ -33,6 +33,7 @@ import http from "http";
 import dotenv from "dotenv";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import pg from "pg";
+import { tratarUpgradePoker } from "../modules/poker/ws.js";
 
 dotenv.config();
 
@@ -434,6 +435,19 @@ httpServer.on("upgrade", (req, socket) => {
     }
     const token = lerCookie(req.headers.cookie, "m7_session");
     const userId = token ? await sessaoValida(token) : null;
+
+    // Mesa online da Sala M7 (/ws/poker): socket próprio, servido por
+    // modules/poker/ws.ts. A mesa carrega cartas fechadas e é autoridade do
+    // servidor, então não existe espectador anônimo — sem sessão, 401.
+    if ((req.url ?? "").split("?")[0] === "/ws/poker") {
+      if (!userId) {
+        socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      tratarUpgradePoker(req, socket, userId);
+      return;
+    }
 
     // Sem sessão válida = VISITANTE (espectador anônimo). O estado da sala é
     // público (ADR-040): ele assina e RECEBE (match_update, prévia, chat),
