@@ -147,14 +147,21 @@ export function PlayingCard({
   );
 }
 
-/** Vaga de carta ainda não aberta (board incompleto). */
-export function EmptyCardSlot({ size = 'md' }: { size?: CardSize }) {
+/** Vaga de carta ainda não aberta (board incompleto), rotulada por rua. */
+export function EmptyCardSlot({ size = 'md', label }: { size?: CardSize; label?: string }) {
   const s = SIZE[size];
   return (
     <div
       aria-hidden
-      className="poker-card shrink-0 rounded-[6px] border border-dashed border-white/20 bg-black/15"
+      className="poker-card flex shrink-0 flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed border-white/20 bg-black/15"
       style={{ width: s.w, height: s.h }}
-    />
+    >
+      {label && (
+        <>
+          <span className="text-[7px] font-black uppercase leading-none tracking-[0.14em] text-white/35">{label}</span>
+          <span className="text-[10px] leading-none text-white/30">♠</span>
+        </>
+      )}
+    </div>
   );
 }

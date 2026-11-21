@@ -11,6 +11,8 @@ import { EssenceIcon } from './EssenceIcon';
 const RAIL = 'M 270 24 L 364 24 C 392 24, 398 92, 428 92 L 572 92 C 602 92, 608 24, 636 24 L 730 24 A 246 246 0 0 1 730 516 L 270 516 A 246 246 0 0 1 270 24 Z';
 const FELT = 'M 270 58 L 360 58 C 382 58, 388 124, 422 124 L 578 124 C 612 124, 618 58, 640 58 L 730 58 A 212 212 0 0 1 730 482 L 270 482 A 212 212 0 0 1 270 58 Z';
 const STREET = { preflop: 'Pré-flop', flop: 'Flop', turn: 'Turn', river: 'River', showdown: 'Showdown', complete: 'Mão encerrada' };
+/** Rótulo de cada vaga do board: três do flop, uma do turn, uma do river. */
+const BOARD_LABEL = ['Flop', 'Flop', 'Flop', 'Turn', 'River'];
 
 export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
   state: PokerState; pot: number; heroIconId?: number; onEmptySeat: () => void;
@@ -71,8 +73,8 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           <div className="flex gap-1.5">
             {Array.from({ length: 5 }, (_, i) => state.board[i] ?
               <motion.div key={state.board[i].id} initial={reduced ? false : { opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25, delay: i * .04 }}>
-                <PlayingCard card={state.board[i]} size="md" />
-              </motion.div> : <EmptyCardSlot key={i} />)}
+                <PlayingCard card={state.board[i]} size="lg" />
+              </motion.div> : <EmptyCardSlot key={i} size="lg" label={BOARD_LABEL[i]} />)}
           </div>
           <span className="text-[9px] font-bold uppercase tracking-[.22em] text-white/45">{STREET[state.street]}</span>
         </div>

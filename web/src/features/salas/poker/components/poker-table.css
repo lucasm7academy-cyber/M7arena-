@@ -54,3 +54,16 @@
   .poker-deck { top:30%; left:63%; gap:3px; transform:translateX(-50%) scale(.72); }
   .poker-deck-spade { font-size:11px; }
 }
+
+/* Plaquinha "DEALER" presa na ribalta, com dois parafusos */
+.poker-dealer-plate { position:absolute; left:50%; bottom:-2px; transform:translate(-50%,50%);
+  display:inline-flex; align-items:center; gap:6px; padding:2px 9px;
+  border-radius:3px; border:1px solid #b58530;
+  background:linear-gradient(180deg,#2b2416,#14120c);
+  box-shadow:0 2px 0 #0006, inset 0 1px 0 #ffffff18;
+  font-size:8px; font-weight:900; letter-spacing:.22em; text-transform:uppercase; color:#e8c87a;
+  white-space:nowrap; }
+.poker-dealer-screw { width:3px; height:3px; border-radius:9999px; background:#8d6f33; box-shadow:inset 0 0 1px #000a; }
+@media (max-width:640px), (max-height:640px) {
+  .poker-dealer-plate { font-size:6px; padding:1px 6px; gap:4px; letter-spacing:.16em; }
+}
