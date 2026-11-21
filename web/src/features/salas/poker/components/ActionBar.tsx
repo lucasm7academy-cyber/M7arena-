@@ -52,10 +52,10 @@ export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false,
         <button type="button" disabled={locked} onClick={() => onAction({ type: legal?.canCheck ? 'check' : 'call' })} aria-label={legal?.canCheck ? 'Check — passar sem apostar' : `Call — pagar ${formatChips(call)} EA`} style={{ clipPath: CUT }} className={`${button} ${legal?.canCheck ? 'bg-[#14683f] text-emerald-50' : 'bg-[#103253] text-[#9dd6ff]'}`}>
           {legal?.canCheck ? 'Check' : 'Call'}{!legal?.canCheck && <span className="flex items-center gap-1"><EssenceIcon size={11} />{formatChips(call)}</span>}
         </button>
-        <button type="button" disabled={locked || !canRaise} onClick={() => onAction({ type: call === 0 ? 'bet' : 'raise', amount: safe })} aria-label={`${call === 0 ? 'Bet — apostar' : 'Raise — aumentar para'} ${formatChips(safe)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#e2791f] text-black`}>
-          {call === 0 ? 'Bet' : 'Raise'}<span className="flex items-center gap-1"><EssenceIcon size={11} />{formatChips(safe)}</span>
+        <button type="button" disabled={locked || !canRaise} onClick={() => onAction({ type: call === 0 ? 'bet' : 'raise', amount: safe })} aria-label={`${call === 0 ? 'Bet — apostar' : 'Raise — aumentar para'} ${formatChips(safe)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#FFB700] text-black`}>
+          Raise<span className="flex items-center gap-1"><EssenceIcon size={11} />{formatChips(safe)}</span>
         </button>
-        <button type="button" disabled={locked || !legal?.allIn} onClick={() => onAction({ type: 'allin' })} aria-label={`All-in — apostar todas as fichas, total ${formatChips(max)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#FFB700] text-black`}>All-in</button>
+        <button type="button" disabled={locked || !legal?.allIn} onClick={() => onAction({ type: 'allin' })} aria-label={`All-in — apostar todas as fichas, total ${formatChips(max)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#6d28d9] text-white hover:bg-[#7c3aed]`}>All-in</button>
       </div>
     </section>
   );
