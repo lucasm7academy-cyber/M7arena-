@@ -29,13 +29,11 @@
  * então tem acesso próprio ao banco para validar sessão e autorização.
  */
 
+import "dotenv/config";
 import http from "http";
-import dotenv from "dotenv";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import pg from "pg";
 import { tratarUpgradePoker } from "../modules/poker/ws.js";
-
-dotenv.config();
 
 const PORT = parseInt(process.env.WS_PORT || "3001", 10);
 const DATABASE_URL =

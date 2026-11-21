@@ -30,6 +30,11 @@ O produtor HTTP de notificações é `notifyMatchChange` em
 | Cliente/servidor | `draft_preview` | Campeão/lado efêmeros, sem persistência; exige sessão para publicar e não substitui a ação HTTP de ban/pick. |
 | Servidor → cliente | `error` | Erros de JSON/assinatura e referência de sala. |
 
+O upgrade também roteia `/ws/poker` para [poker/ws](../modules/poker/ws.ts),
+depois do mesmo `Origin`/`m7_session`, exigindo sessão (401 sem ela). Esse socket
+não pertence a este transporte de salas: o protocolo, a autoridade e a redação
+das cartas estão no [README do poker](../modules/poker/README.md).
+
 O socket transporta conteúdo de chat e prévia; somente `match_update` leva uma
 invalidação sem o documento da partida. Não assumir, com base no comentário
 antigo do topo do código, que todo WebSocket leva apenas o id.

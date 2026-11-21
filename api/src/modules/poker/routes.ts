@@ -36,9 +36,8 @@ function responderErro(res: any, error: any) {
 }
 
 // GET /api/poker/tables — mesas online abertas (lobby). Público, como /rooms.
-pokerRouter.get("/tables", async (req, res) => {
+pokerRouter.get("/tables", async (_req, res) => {
   try {
-    const user = await getAuthUser(req);
     return res.json({ tables: await listarMesasOnline(db) });
   } catch (error: any) {
     return responderErro(res, error);

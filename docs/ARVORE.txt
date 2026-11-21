@@ -20,6 +20,8 @@ M7arenaSite/
 │   │   │   │   ├── index.ts
 │   │   │   │   ├── regras.ts
 │   │   │   │   └── tipos.ts
+│   │   │   ├── poker/
+│   │   │   │   └── engine.ts
 │   │   │   ├── acesso-sala.ts
 │   │   │   ├── atualizar-elos.ts
 │   │   │   ├── content.ts
@@ -86,7 +88,9 @@ M7arenaSite/
 │   │   │   ├── poker/
 │   │   │   │   ├── README.md
 │   │   │   │   ├── routes.ts
-│   │   │   │   └── service.ts
+│   │   │   │   ├── service.ts
+│   │   │   │   ├── table.ts
+│   │   │   │   └── ws.ts
 │   │   │   ├── profiles/
 │   │   │   │   ├── README.md
 │   │   │   │   └── routes.ts
@@ -141,6 +145,7 @@ M7arenaSite/
 │   │   ├── password-reset.test.ts
 │   │   ├── payments.test.ts
 │   │   ├── poker-essencia.test.ts
+│   │   ├── poker-online.test.ts
 │   │   ├── poker-rooms.test.ts
 │   │   ├── profile-privacidade.test.ts
 │   │   ├── rate-limit.test.ts
@@ -622,7 +627,8 @@ M7arenaSite/
 │   │   │   │   │   │   ├── engine.ts
 │   │   │   │   │   │   └── lobby-data.ts
 │   │   │   │   │   ├── hooks/
-│   │   │   │   │   │   └── usePokerRoom.ts
+│   │   │   │   │   │   ├── usePokerRoom.ts
+│   │   │   │   │   │   └── usePokerSound.ts
 │   │   │   │   │   └── pages/
 │   │   │   │   │       ├── PokerLobby.tsx
 │   │   │   │   │       └── PokerTable.tsx

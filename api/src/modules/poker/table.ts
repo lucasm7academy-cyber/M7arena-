@@ -288,6 +288,7 @@ export async function entrarMesa(
   const mesa = exigirMesa(mesaId);
   const sentado = indiceDoJogador(mesa, userId);
   if (sentado >= 0) {
+    mesa.saindo.delete(userId);
     return { seat: sentado, stack: mesa.estado.seats[sentado].stack };
   }
   const vaga = mesa.estado.seats.findIndex((seat) => !seat.userId);
@@ -316,6 +317,7 @@ export async function entrarMesa(
 
   mesa.saindo.delete(userId);
   tentarIniciarMao(mesa);
+  reagendar(mesa);
   publicar(mesa);
   return { seat: vaga, stack };
 }
@@ -333,8 +335,8 @@ export function sairMesa(mesaId: string, userId: string): boolean {
 
   if (emMao(mesa)) {
     mesa.saindo.add(userId);
-    desistir(mesa, indice);
-    depoisDaAcao(mesa);
+    if (desistir(mesa, indice)) depoisDaAcao(mesa);
+    publicar(mesa);
   } else {
     mesa.estado.seats[indice] = assentoVazio(indice);
     publicar(mesa);
@@ -343,17 +345,22 @@ export function sairMesa(mesaId: string, userId: string): boolean {
 }
 
 /** Marca o assento como foldado sem depender de ser a vez dele. */
-function desistir(mesa: Mesa, indice: number): void {
+function desistir(mesa: Mesa, indice: number): boolean {
   const assento = mesa.estado.seats[indice];
-  if (!assento || assento.folded) return;
+  if (!assento || assento.folded) return false;
   if (mesa.estado.actor === indice) {
     mesa.estado = act(mesa.estado, { type: "fold" });
-    return;
+    return true;
   }
   assento.folded = true;
   assento.hasActed = true;
   assento.lastAction = "Fold";
-  mesa.estado = afterAdvance(mesa.estado);
+  // Fora da vez só encerra a mão se sobrar um: o ator da vez continua devendo
+  // ação, então não se avança a rua por causa de quem saiu.
+  if (mesa.estado.seats.filter((seat) => !seat.folded).length <= 1) {
+    mesa.estado = afterAdvance(mesa.estado);
+  }
+  return true;
 }
 
 /** Aplica a ação do jogador da vez, validada por `legalActions`. */
