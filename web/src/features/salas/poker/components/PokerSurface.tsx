@@ -50,7 +50,7 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           <div className="poker-deck-pile">
             {[0, 1, 2].map((i) => (
               <span key={i} className={`poker-deck-card poker-deck-card-${i}`}>
-                <PlayingCard faceDown size="sm" />
+                <PlayingCard faceDown size="md" />
               </span>
             ))}
           </div>
@@ -75,8 +75,8 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           <div className="flex gap-1.5">
             {Array.from({ length: 5 }, (_, i) => state.board[i] ?
               <motion.div key={state.board[i].id} initial={reduced ? false : { opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25, delay: i * .04 }}>
-                <PlayingCard card={state.board[i]} size="md" />
-              </motion.div> : <EmptyCardSlot key={i} size="md" label={BOARD_LABEL[i]} />)}
+                <PlayingCard card={state.board[i]} size="lg" />
+              </motion.div> : <EmptyCardSlot key={i} size="lg" label={BOARD_LABEL[i]} />)}
           </div>
           <span className="text-[9px] font-bold uppercase tracking-[.22em] text-white/45">{STREET[state.street]}</span>
         </div>

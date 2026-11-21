@@ -13,10 +13,10 @@
 
 /* Monte de cartas colado no crupiê (baralho a distribuir) */
 .poker-deck { position:absolute; top:19%; left:56%; z-index:12; transform:translateX(-50%); }
-.poker-deck-pile { position:relative; width:38px; height:52px; }
+.poker-deck-pile { position:relative; width:42px; height:61px; }
 .poker-deck-card { position:absolute; inset:0; display:grid; place-items:center; box-shadow:0 6px 14px -8px #000; }
-.poker-deck-card-0 { transform:translate(-7px,2px) rotate(-9deg); }
-.poker-deck-card-1 { transform:translate(-3px,1px) rotate(-4deg); }
+.poker-deck-card-0 { transform:translate(-8px,2px) rotate(-9deg); }
+.poker-deck-card-1 { transform:translate(-4px,1px) rotate(-4deg); }
 .poker-deck-card-2 { transform:translate(1px,0) rotate(1deg); }
 
 /* Plaquinha "DEALER" presa na ribalta, com dois parafusos */
