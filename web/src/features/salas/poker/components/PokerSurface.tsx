@@ -40,16 +40,17 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
         </svg>
         <div className="poker-watermark-row" aria-hidden>
           <span className="poker-watermark-spade">♠</span>
-          <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="poker-watermark opacity-[0.10] brightness-0 invert" />
+          <span className="poker-watermark-word">Poker</span>
+          <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="poker-watermark opacity-[0.16] brightness-0 invert" />
           <span className="poker-watermark-spade">♠</span>
         </div>
 
-        {/* Monte de cartas colado no crupiê: o baralho que ainda vai ser distribuído. */}
+        {/* Monte de cartas colado no crupiê: mesmo verso das cartas da mão. */}
         <div className="poker-deck" aria-hidden>
           <div className="poker-deck-pile">
             {[0, 1, 2].map((i) => (
               <span key={i} className={`poker-deck-card poker-deck-card-${i}`}>
-                <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="h-[70%] w-[70%] object-contain brightness-0 invert opacity-70" />
+                <PlayingCard faceDown size="sm" />
               </span>
             ))}
           </div>
