@@ -51,3 +51,6 @@ desktop.ini
 
 # segredo de runtime do pgbouncer (gerado no host, nunca versionado)
 infra/userlist.txt
+
+# referencia temporaria de design (nao versionar)
+.tmp-design/

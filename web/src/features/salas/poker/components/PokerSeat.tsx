@@ -4,6 +4,8 @@ import { motion, useReducedMotion } from 'motion/react';
 import { formatChips, type Seat } from '../domain/engine';
 import { EssenceIcon } from './EssenceIcon';
 import { PlayingCard } from './PlayingCard';
+import { useState } from 'react';
+import { buildProfileIconUrl } from '../../../../api/riot';
 
 const STYLE_LABEL: Record<Seat['style'], string> = {
   tight: 'Apertado',
@@ -18,6 +20,7 @@ export interface PokerSeatProps {
   dealer: boolean;
   showdown: boolean;
   compact?: boolean;
+  iconId?: number;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -28,6 +31,7 @@ export function PokerSeat({
   dealer,
   showdown,
   compact = false,
+  iconId,
   className = '',
   style,
 }: PokerSeatProps) {
@@ -35,6 +39,8 @@ export function PokerSeat({
   const revelar = seat.isHero || showdown;
   const apagado = seat.folded;
   const semMovimento = useReducedMotion();
+  const [failedIcon, setFailedIcon] = useState<string | null>(null);
+  const iconUrl = iconId !== undefined ? buildProfileIconUrl(iconId) : null;
 
   const descricao = [
     `Assento de ${seat.name}`,
@@ -69,7 +75,7 @@ export function PokerSeat({
           className="absolute -top-2.5 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#FFB700]/45 bg-black/90 px-2 py-[1px] text-[10px] font-black tabular-nums text-[#FFB700] shadow-[0_6px_14px_-8px_rgba(0,0,0,0.9)]"
           aria-label={`Aposta de ${formatChips(seat.bet)} de essência`}
         >
-          {formatChips(seat.bet)}
+          <span className="flex items-center gap-1"><EssenceIcon size={10} />{formatChips(seat.bet)}</span>
         </motion.div>
       )}
 
@@ -77,7 +83,7 @@ export function PokerSeat({
         {/* Avatar */}
         <div className="relative">
           <div
-            className="grid place-items-center rounded-full"
+            className="poker-seat-avatar grid overflow-hidden place-items-center rounded-full"
             style={{
               width: compact ? 34 : 40,
               height: compact ? 34 : 40,
@@ -86,9 +92,7 @@ export function PokerSeat({
               boxShadow: active ? '0 0 22px -6px rgba(255,183,0,0.85)' : 'none',
             }}
           >
-            <span className="text-[12px] font-black text-white/90 tracking-tight">
-              {seat.avatar || seat.name.slice(0, 2).toUpperCase()}
-            </span>
+            {iconUrl && failedIcon !== iconUrl ? <img src={iconUrl} alt="" className="h-full w-full object-cover" onError={() => setFailedIcon(iconUrl)} /> : <span className="text-[12px] font-black text-white/90 tracking-tight">{seat.name.slice(0, 1).toUpperCase()}</span>}
           </div>
 
           {active && !semMovimento && (
@@ -113,13 +117,13 @@ export function PokerSeat({
 
         {/* Cartas do herói sempre abertas; dos bots, só no showdown. */}
         {seat.cards.length > 0 && !apagado && (
-          <div className="flex items-end">
+          <div className="poker-seat-hand flex items-end">
             {seat.cards.map((card, i) => (
               <div key={card.id} className={i === 0 ? '' : '-ml-2.5 sm:-ml-3'}>
                 <PlayingCard
                   card={card}
                   faceDown={!revelar}
-                  size={seat.isHero ? 'md' : 'sm'}
+                  size="md"
                 />
               </div>
             ))}
@@ -128,7 +132,7 @@ export function PokerSeat({
       </div>
 
       {/* Nome + stack */}
-      <div className="w-full max-w-[124px] rounded-[3px] border border-white/10 bg-black/75 px-1.5 py-[3px] text-center backdrop-blur-sm">
+      <div className="poker-seat-plaque w-full max-w-[124px] rounded-[3px] border border-white/10 bg-black/85 px-1.5 py-[3px] text-center backdrop-blur-sm">
         <div className="flex items-center justify-center gap-1 leading-none">
           <span className="truncate text-[10px] font-black uppercase tracking-wide text-white/85">
             {seat.name}
@@ -139,7 +143,7 @@ export function PokerSeat({
             </span>
           )}
         </div>
-        <div className="mx-auto mt-1 flex w-fit items-center justify-center gap-1 rounded-full border border-cyan-200/15 bg-cyan-200/5 px-2 py-0.5 text-[11px] font-black tabular-nums text-cyan-100">
+        <div className="mx-auto mt-1 flex w-fit items-center justify-center gap-1 text-[11px] font-black tabular-nums text-[#FFB700]">
           <EssenceIcon size={9} />
           {formatChips(seat.stack)}
         </div>
@@ -148,7 +152,7 @@ export function PokerSeat({
       {/* Última ação / perfil / all-in */}
       <div className="flex h-4 items-center justify-center gap-1">
         {seat.allIn ? (
-          <span className="rounded-[2px] bg-[#e0679b]/20 px-1.5 text-[8px] font-black uppercase tracking-widest text-[#f0a3c0]">
+          <span className="rounded-[2px] bg-red-600/25 px-1.5 text-[8px] font-black uppercase tracking-widest text-red-300">
             all-in
           </span>
         ) : seat.lastAction ? (

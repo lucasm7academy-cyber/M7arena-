@@ -77,11 +77,11 @@ export function PlayingCard({
       <div
         role="img"
         aria-label="Carta virada para baixo"
-        className={`relative shrink-0 overflow-hidden rounded-[6px] ${dim ? 'opacity-55' : ''} ${className}`}
+        className={`poker-card relative shrink-0 overflow-hidden rounded-[6px] border-2 border-[#f5f0e5] ${dim ? 'opacity-55' : ''} ${className}`}
         style={{
           width: s.w,
           height: s.h,
-          background: 'linear-gradient(150deg, #1B2A38 0%, #0B141C 55%, #060B10 100%)',
+          background: 'linear-gradient(150deg, #a62532, #64141d)',
           boxShadow: '0 8px 16px -10px rgba(0,0,0,0.95), inset 0 0 0 1px rgba(200,170,110,0.22)',
         }}
       >
@@ -97,13 +97,7 @@ export function PlayingCard({
           aria-hidden
           className="absolute inset-[2.5px] rounded-[4px] border border-[#c8aa6e]/30"
         />
-        <span
-          aria-hidden
-          className="absolute inset-[18%] grid place-items-center border border-[#c8aa6e]/60 font-black text-[#c8aa6e]/90"
-          style={{ fontSize: Math.max(7, s.rank * 0.62), letterSpacing: '-0.03em', clipPath: 'polygon(50% 0,100% 20%,90% 75%,50% 100%,10% 75%,0 20%)', background: 'linear-gradient(135deg,#c8aa6e22,#060609)' }}
-        >
-          M7
-        </span>
+        <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" aria-hidden className="absolute inset-[18%] h-[64%] w-[64%] object-contain brightness-0 invert" />
       </div>
     );
   }
@@ -116,7 +110,7 @@ export function PlayingCard({
     <div
       role="img"
       aria-label={label}
-      className={`relative shrink-0 overflow-hidden rounded-[6px] ${dim ? 'opacity-60 saturate-50' : ''} ${className}`}
+      className={`poker-card relative shrink-0 overflow-hidden rounded-[6px] ${dim ? 'opacity-60 saturate-50' : ''} ${className}`}
       style={{
         width: s.w,
         height: s.h,
@@ -134,7 +128,7 @@ export function PlayingCard({
         }}
       />
       <div className="relative flex h-full flex-col justify-between p-[2px] sm:p-[3px]">
-        <div className="flex flex-col items-center leading-none" style={{ color: ink }}>
+        <div className="flex flex-col items-center self-start leading-none" style={{ color: ink }}>
           <span
             className="font-black tabular-nums"
             style={{ fontSize: s.rank, letterSpacing: '-0.05em' }}
@@ -159,7 +153,7 @@ export function EmptyCardSlot({ size = 'md' }: { size?: CardSize }) {
   return (
     <div
       aria-hidden
-      className="shrink-0 rounded-[6px] border border-dashed border-white/12 bg-black/20"
+      className="poker-card shrink-0 rounded-[6px] border border-dashed border-white/20 bg-black/15"
       style={{ width: s.w, height: s.h }}
     />
   );

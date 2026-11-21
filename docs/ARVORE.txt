@@ -2,6 +2,8 @@ M7arenaSite/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml
+├── .tmp-design/
+│   └── design_poker.tsx
 ├── api/
 │   ├── scripts/
 │   │   ├── test-guest-recebe-previa.mjs
@@ -281,6 +283,8 @@ M7arenaSite/
 │   │   │   ├── patrocinadores/
 │   │   │   │   ├── m7-arena.png
 │   │   │   │   └── mobyle-store.svg
+│   │   │   ├── poker/
+│   │   │   │   └── dealer.webp
 │   │   │   ├── ranking/
 │   │   │   │   ├── top1.webp
 │   │   │   │   ├── top2.webp
@@ -608,9 +612,11 @@ M7arenaSite/
 │   │   │   │   │   │   ├── EssenceShop.tsx
 │   │   │   │   │   │   ├── HandLog.tsx
 │   │   │   │   │   │   ├── PlayingCard.tsx
+│   │   │   │   │   │   ├── poker-table.css
 │   │   │   │   │   │   ├── PokerDealer.tsx
 │   │   │   │   │   │   ├── PokerRoomModal.tsx
 │   │   │   │   │   │   ├── PokerSeat.tsx
+│   │   │   │   │   │   ├── PokerSurface.tsx
 │   │   │   │   │   │   └── RoomCard.tsx
 │   │   │   │   │   ├── domain/
 │   │   │   │   │   │   ├── engine.ts
