@@ -34,7 +34,7 @@ import http from "http";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import pg from "pg";
 import { garantirMesaOnline, tratarUpgradePoker } from "../modules/poker/ws.js";
-import { snapshot } from "../modules/poker/table.js";
+import { snapshot, processarTimers } from "../modules/poker/table.js";
 
 const PORT = parseInt(process.env.WS_PORT || "3001", 10);
 const DATABASE_URL =
@@ -641,6 +641,22 @@ function shutdown() {
 httpServer.listen(PORT, () => {
   console.log(`[m7arena-realtime] Servidor WebSocket rodando na porta ${PORT}`);
 });
+
+/**
+ * Rede de segurança do relógio da mesa: o turno é do servidor, então não pode
+ * depender de um único `setTimeout` por mesa (timer perdido/atrasado deixaria a
+ * mão parada). A cada segundo aplicamos `check` de graça ou `fold` nos turnos
+ * vencidos e abrimos a mão seguinte quando a pausa passou — idempotente, porque
+ * só age quando `turnEndsAt`/`maoFinalizadaEm` já venceram. In-memory e barato.
+ */
+const vigiaMesas = setInterval(() => {
+  try {
+    processarTimers();
+  } catch (erro: any) {
+    console.error(`[m7arena-realtime] vigia da mesa falhou: ${erro?.message}`);
+  }
+}, 1_000);
+vigiaMesas.unref?.();
 
 void conectarListener();
 

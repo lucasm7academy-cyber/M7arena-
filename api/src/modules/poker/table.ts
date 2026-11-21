@@ -535,6 +535,13 @@ export function processarTimers(mesaId?: string): void {
     let mudou = false;
     const agora = relogio();
 
+    // Mesa em mão sem relógio armado (timer perdido): rearma aqui, senão o
+    // turno nunca vence e a mesa fica parada esperando uma ação que não vem.
+    if (emMao(mesa) && mesa.estado.actor >= 0 && mesa.turnEndsAt === null) {
+      definirTurno(mesa);
+      reagendar(mesa);
+    }
+
     if (
       mesa.turnEndsAt !== null &&
       agora >= mesa.turnEndsAt &&
@@ -542,7 +549,11 @@ export function processarTimers(mesaId?: string): void {
       mesa.estado.actor >= 0
     ) {
       const legal = legalActions(mesa.estado);
-      mesa.estado = act(mesa.estado, legal.canCheck ? { type: "check" } : { type: "fold" });
+      const acaoAutomatica = legal.canCheck ? "check" : "fold";
+      console.log(
+        `[poker] ${id}: turno vencido no assento ${mesa.estado.actor} -> ${acaoAutomatica}`,
+      );
+      mesa.estado = act(mesa.estado, acaoAutomatica === "check" ? { type: "check" } : { type: "fold" });
       depoisDaAcao(mesa);
       mudou = true;
     }
