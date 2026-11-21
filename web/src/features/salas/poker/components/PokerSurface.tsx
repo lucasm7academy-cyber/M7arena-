@@ -1,4 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react';
+import { UserPlus } from 'lucide-react';
 import type { PokerState } from '../domain/engine';
 import { formatChips } from '../domain/engine';
 import { PokerDealer } from './PokerDealer';
@@ -31,20 +32,33 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
               <circle cx="1" cy="1" r=".45" fill="#fff" opacity=".05" />
             </pattern>
           </defs>
-          <path d={RAIL} transform="translate(0 13)" fill="#080809" stroke="#76551d" strokeWidth="2" />
           <path d={RAIL} fill="url(#m7-rail)" stroke="#b58530" strokeWidth="2" />
           <path d={FELT} stroke="#050b08" strokeWidth="15" fill="url(#m7-felt)" />
           <path d={FELT} fill="url(#m7-felt-grain)" stroke="#FFB700" strokeOpacity=".35" strokeWidth="2" />
         </svg>
         <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" aria-hidden className="poker-watermark pointer-events-none absolute z-10 object-contain opacity-[0.10] brightness-0 invert" />
+
+        {/* Monte de cartas ao lado do crupiê: o baralho que ainda vai ser distribuído.
+            ♠ nas pontas dá o acabamento da casa. */}
+        <div className="poker-deck" aria-hidden>
+          <span className="poker-deck-spade">♠</span>
+          <div className="poker-deck-pile">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className={`poker-deck-card poker-deck-card-${i}`}>
+                <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="h-[70%] w-[70%] object-contain brightness-0 invert opacity-70" />
+              </span>
+            ))}
+          </div>
+          <span className="poker-deck-spade">♠</span>
+        </div>
         <div className="poker-seats">
           {Array.from({ length: 6 }, (_, index) => {
             const seat = state.seats[index];
             return <div key={seat?.id ?? `empty-${index}`} className={`poker-seat-slot poker-seat-${index}`}>
               {seat ? <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} /> :
-                <button type="button" onClick={onEmptySeat} aria-label={`Assento ${index + 1} livre — entrar`} className="poker-empty flex flex-col items-center gap-1 text-white/60 transition-colors hover:text-[#FFB700]">
-                  <span className="grid h-10 w-10 place-items-center rounded-full border border-dashed border-current text-xl">+</span>
-                  <span className="text-[10px]">Assento livre</span><span className="text-[9px] text-[#FFB700]">Entrar</span>
+                <button type="button" onClick={onEmptySeat} aria-label={`Assento ${index + 1} livre — entrar`}
+                  className="poker-empty grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-white/25 bg-black/40 text-white/50 transition-all hover:scale-105 hover:border-[#FFB700] hover:text-[#FFB700] sm:h-16 sm:w-16">
+                  <UserPlus className="h-6 w-6" aria-hidden="true" />
                 </button>}
             </div>;
           })}
