@@ -449,16 +449,15 @@ function MesaTela({ room, fonte, modo, password, assentoInicial }: { room: Poker
           onHeroSit={modo === 'demo' ? () => setAusenteDaVaga(false) : undefined}
           turnoRestanteMs={estado.actor >= 0 ? turnoRestanteMs : undefined}
           turnoTotalMs={turnoTotalMs}
-          rotuloVaga={
-            expectador
-              ? 'Entre para sentar'
-              : semSaldo
-                ? 'Sem saldo'
-                : modo === 'online'
-                  ? 'Sentar aqui'
-                  : undefined
+          rotuloVaga={expectador ? 'Entre para sentar' : semSaldo ? 'Sem saldo' : undefined}
+          assentoDestacado={
+            modo === 'online' && semVaga && typeof assentoInicial === 'number'
+              ? assentoInicial
+              : undefined
           }
-          assentoDestacado={modo === 'online' && semVaga ? assentoInicial : undefined}
+          onAllIn={expectador || semSaldo ? undefined : () => agirComSom({ type: 'allin' })}
+          podeAllIn={ehVezDoHeroi && !!legal?.allIn}
+          allInTotal={legal?.maxRaiseTo}
           onHeroLeaveSeat={() => {
             if (modo === 'online') {
               // Sair da vaga devolve o caixa e mantém o jogador na mesa, livre
@@ -775,7 +774,7 @@ function MesaOnline({ room, password, assentoInicial }: { room: PokerRoom; passw
   return <MesaTela room={room} fonte={fonte} modo="online" password={password} assentoInicial={assentoInicial} />;
 }
 
-function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
+function Mesa({ room, password, assentoInicial }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
   if (modoDemoAtivo()) {
     return <MesaDemo room={room} password={password} assentoInicial={assentoInicial} />;
   }

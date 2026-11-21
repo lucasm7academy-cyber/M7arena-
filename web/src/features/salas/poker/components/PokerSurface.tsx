@@ -36,7 +36,7 @@ function BotaoVaga({ onClick, ariaLabel, rotulo = 'Entrar', destacada = false }:
   );
 }
 
-export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs, rotuloVaga, assentoDestacado }: {
+export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente, onHeroLeaveSeat, onHeroSit, turnoRestanteMs, turnoTotalMs, rotuloVaga, assentoDestacado, onAllIn, podeAllIn, allInTotal }: {
   state: EstadoMesaVisivel; pot: number; heroIconId?: number; onEmptySeat: (index: number) => void;
   heroAusente?: boolean; onHeroLeaveSeat?: () => void; onHeroSit?: () => void;
   /** Relógio do turno atual (ms do servidor), repassado ao assento da vez. */
@@ -45,6 +45,10 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
   rotuloVaga?: string;
   /** Vaga pré-selecionada por `?assento=N` — só destaca, não senta. */
   assentoDestacado?: number;
+  /** All-in na barra do pote: ausente = não desenha (espectador/leitor). */
+  onAllIn?: () => void;
+  podeAllIn?: boolean;
+  allInTotal?: number;
 }) {
   const reduced = useReducedMotion();
   return (
@@ -66,7 +70,6 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
         </svg>
         <div className="poker-watermark-row" aria-hidden>
           <span className="poker-watermark-spade">♠</span>
-          <span className="poker-watermark-word">Poker</span>
           <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="poker-watermark opacity-[0.16] brightness-0 invert" />
           <span className="poker-watermark-spade">♠</span>
         </div>
@@ -98,15 +101,33 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
               ) : seat.isHero && heroAusente && onHeroSit ? (
                 <BotaoVaga onClick={onHeroSit} ariaLabel="Voltar para a sua vaga" />
               ) : (
-                <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} turnoRestanteMs={state.actor === index ? turnoRestanteMs : null} turnoTotalMs={turnoTotalMs} />
+                <PokerSeat seat={seat} active={state.actor === index} dealer={state.dealer === index} showdown={state.showdown} iconId={seat.isHero ? heroIconId : undefined} avatarUrl={seat.avatar} onLeaveSeat={seat.isHero ? onHeroLeaveSeat : undefined} turnoRestanteMs={state.actor === index ? turnoRestanteMs : null} turnoTotalMs={turnoTotalMs} />
               )}
             </div>;
           })}
         </div>
         <div className="poker-board absolute z-20 flex flex-col items-center gap-2">
-          <div className="flex items-center gap-2 rounded-md border border-[#FFB700]/45 bg-[#0b2a1c]/85 px-3 py-1 shadow-lg backdrop-blur-sm" aria-label={`Pote: ${formatChips(pot)} EA`}>
-            <span className="text-[9px] font-black uppercase tracking-[.16em] text-white/60">Pote</span>
-            <EssenceIcon size={15} /><span className="text-sm font-black tabular-nums text-[#FFB700]">{formatChips(pot)}</span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 rounded-md border border-[#FFB700]/45 bg-[#0b2a1c]/85 px-3 py-1 shadow-lg backdrop-blur-sm" aria-label={`Pote: ${formatChips(pot)} E`}>
+              <span className="text-[9px] font-black uppercase tracking-[.16em] text-white/60">Pote</span>
+              <EssenceIcon size={15} /><span className="text-sm font-black tabular-nums text-[#FFB700]">{formatChips(pot)}</span>
+            </div>
+            {onAllIn && (
+              <button
+                type="button"
+                onClick={onAllIn}
+                disabled={!podeAllIn}
+                title="All-in — apostar todas as fichas"
+                aria-label={`All-in${typeof allInTotal === 'number' && allInTotal > 0 ? ` — apostar todas as fichas, total ${formatChips(allInTotal)} E` : ''}`}
+                style={{ clipPath: 'polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)' }}
+                className="flex items-center gap-1 border border-[#8c37a0] bg-[#8c37a0]/90 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-white transition-colors hover:bg-[#a243b8] disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                All-in
+                {typeof allInTotal === 'number' && allInTotal > 0 && (
+                  <span className="tabular-nums text-white/85">{formatChips(allInTotal)}</span>
+                )}
+              </button>
+            )}
           </div>
           <div className="flex gap-1.5">
             {Array.from({ length: 5 }, (_, i) => state.board[i] ?
@@ -116,6 +137,12 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat, heroAusente,
           </div>
           <span className="text-[9px] font-bold uppercase tracking-[.22em] text-white/45">{STREET[state.street]}</span>
         </div>
+        {/* Plaquinha "DEALER" parafusada na borda inferior da mesa. */}
+        <span className="poker-dealer-plate poker-dealer-plate-bottom" aria-hidden="true">
+          <i className="poker-dealer-screw poker-dealer-screw-l" />
+          DEALER
+          <i className="poker-dealer-screw poker-dealer-screw-r" />
+        </span>
       </div>
     </div>
   );

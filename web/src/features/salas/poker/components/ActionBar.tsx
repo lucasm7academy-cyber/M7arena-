@@ -50,7 +50,7 @@ export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false,
         <input type="range" min={min} max={max} step={step} value={safe} disabled={locked || !canRaise} onChange={e => setRaiseTo(Number(e.target.value))} aria-label={`Aumentar para: ${formatChips(safe)} EA`} className="h-5 min-w-0 flex-1 cursor-pointer accent-[#FFB700] disabled:opacity-30" />
         <span className="flex shrink-0 items-center gap-1 text-[11px] font-black tabular-nums text-[#FFB700]"><EssenceIcon size={11} />{formatChips(safe)}</span>
       </div>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <button type="button" disabled={locked} onClick={() => onAction({ type: 'fold' })} aria-label="Fold — desistir da mão" style={{ clipPath: CUT }} className={`${button} bg-[#8c2323] text-[#ffe4e4] hover:bg-[#a32a2a]`}>Fold</button>
         <button type="button" disabled={locked} onClick={() => onAction({ type: legal?.canCheck ? 'check' : 'call' })} aria-label={legal?.canCheck ? 'Check — passar sem apostar' : `Call — pagar ${formatChips(call)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#2d822d] text-white hover:bg-[#339433]`}>
           {legal?.canCheck ? 'Check' : 'Call'}{!legal?.canCheck && <span className="flex items-center gap-1"><EssenceIcon size={11} />{formatChips(call)}</span>}
@@ -58,7 +58,6 @@ export function ActionBar({ legal, pot, bb, heroBet, onAction, disabled = false,
         <button type="button" disabled={locked || !canRaise} onClick={() => onAction({ type: call === 0 ? 'bet' : 'raise', amount: safe })} aria-label={`${call === 0 ? 'Bet — apostar' : 'Raise — aumentar para'} ${formatChips(safe)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#f0a63a] text-[#231200] hover:bg-[#ffbb55]`}>
           Raise<span className="flex items-center gap-1"><EssenceIcon size={11} />{formatChips(safe)}</span>
         </button>
-        <button type="button" disabled={locked || !legal?.allIn} onClick={() => onAction({ type: 'allin' })} aria-label={`All-in — apostar todas as fichas, total ${formatChips(max)} EA`} style={{ clipPath: CUT }} className={`${button} bg-[#8c37a0] text-white hover:bg-[#a243b8]`}>All-in</button>
       </div>
     </section>
   );

@@ -23,6 +23,8 @@ export interface PokerSeatProps {
   showdown: boolean;
   compact?: boolean;
   iconId?: number;
+  /** Avatar do jogador vindo do servidor (`seat.avatar`, URL http(s)). */
+  avatarUrl?: string;
   className?: string;
   style?: React.CSSProperties;
   /** Só no assento do herói: abre o botão de sair da vaga (permanece na sala). */
@@ -40,6 +42,7 @@ export function PokerSeat({
   showdown,
   compact = false,
   iconId,
+  avatarUrl,
   className = '',
   style,
   onLeaveSeat,
@@ -52,6 +55,13 @@ export function PokerSeat({
   const semMovimento = useReducedMotion();
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   const iconUrl = iconId !== undefined ? buildProfileIconUrl(iconId) : null;
+  // Outros jogadores: o servidor manda a URL do avatar no assento. O herói
+  // continua preferindo o ícone Riot e cai no avatar se não houver ícone.
+  const avatarRemoto =
+    typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl.trim())
+      ? avatarUrl.trim()
+      : null;
+  const retratoUrl = iconUrl ?? avatarRemoto;
   // Cartas fechadas chegam sem valor (`cards: []` + `ocultas`): desenhamos o
   // verso em vez de esconder a mão do assento.
   const cartas: (Card | null)[] = seat.cards.length > 0 ? seat.cards : seat.ocultas ? [null, null] : [];
@@ -138,8 +148,8 @@ export function PokerSeat({
           className="poker-seat-avatar relative grid shrink-0 place-items-center overflow-hidden rounded-full border border-white/15 bg-[#08080a]"
           style={{ width: compact ? 26 : 30, height: compact ? 26 : 30 }}
         >
-          {iconUrl && failedIcon !== iconUrl ? (
-            <img src={iconUrl} alt="" className="h-full w-full object-cover" onError={() => setFailedIcon(iconUrl)} />
+          {retratoUrl && failedIcon !== retratoUrl ? (
+            <img src={retratoUrl} alt="" className="h-full w-full object-cover" onError={() => setFailedIcon(retratoUrl)} />
           ) : (
             <span className="text-[11px] font-black text-white/80">{seat.name.slice(0, 1).toUpperCase()}</span>
           )}
