@@ -12,7 +12,7 @@
 .poker-watermark-spade { font-size:clamp(12px,1.4vw,18px); line-height:1; color:#e8e2d2; opacity:.28; }
 
 /* Monte de cartas colado no crupiê (baralho a distribuir) */
-.poker-deck { position:absolute; top:27%; left:62%; z-index:12; transform:translateX(-50%); }
+.poker-deck { position:absolute; top:24%; left:64.5%; z-index:12; transform:translateX(-50%); }
 .poker-deck-pile { position:relative; width:42px; height:61px; }
 .poker-deck-card { position:absolute; inset:0; display:grid; place-items:center; box-shadow:0 6px 14px -8px #000; }
 .poker-deck-card-0 { transform:translate(-8px,2px) rotate(-9deg); }
@@ -31,11 +31,11 @@
 
 .poker-seat-slot { position:absolute; z-index:30; width:146px; transform:translate(-50%,-50%); }
 .poker-seat-0 { left:50%; top:92%; }
-.poker-seat-1 { left:12%; top:68%; }
-.poker-seat-2 { left:17%; top:30%; }
-.poker-seat-3 { left:50%; top:13%; }
-.poker-seat-4 { left:83%; top:30%; }
-.poker-seat-5 { left:88%; top:68%; }
+.poker-seat-1 { left:13%; top:69%; }
+.poker-seat-2 { left:19%; top:32%; }
+.poker-seat-3 { left:37%; top:14%; }
+.poker-seat-4 { left:63%; top:14%; }
+.poker-seat-5 { left:87%; top:69%; }
 .poker-board { top:52%; left:50%; transform:translate(-50%,-50%); }
 .poker-console { flex:none; position:relative; z-index:35; width:min(100%,1100px,calc((100dvh - 300px)*1.852)); }
 .poker-empty { margin:auto; }
