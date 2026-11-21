@@ -38,12 +38,14 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           <path d={FELT} stroke="#050b08" strokeWidth="15" fill="url(#m7-felt)" />
           <path d={FELT} fill="url(#m7-felt-grain)" stroke="#FFB700" strokeOpacity=".35" strokeWidth="2" />
         </svg>
-        <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" aria-hidden className="poker-watermark pointer-events-none absolute z-10 object-contain opacity-[0.10] brightness-0 invert" />
+        <div className="poker-watermark-row" aria-hidden>
+          <span className="poker-watermark-spade">♠</span>
+          <img src="/images/cropped-cropped-LOGO-M7-PNG-1 (4).png" alt="" className="poker-watermark opacity-[0.10] brightness-0 invert" />
+          <span className="poker-watermark-spade">♠</span>
+        </div>
 
-        {/* Monte de cartas ao lado do crupiê: o baralho que ainda vai ser distribuído.
-            ♠ nas pontas dá o acabamento da casa. */}
+        {/* Monte de cartas colado no crupiê: o baralho que ainda vai ser distribuído. */}
         <div className="poker-deck" aria-hidden>
-          <span className="poker-deck-spade">♠</span>
           <div className="poker-deck-pile">
             {[0, 1, 2].map((i) => (
               <span key={i} className={`poker-deck-card poker-deck-card-${i}`}>
@@ -51,7 +53,6 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
               </span>
             ))}
           </div>
-          <span className="poker-deck-spade">♠</span>
         </div>
         <div className="poker-seats">
           {Array.from({ length: 6 }, (_, index) => {
@@ -73,8 +74,8 @@ export function PokerSurface({ state, pot, heroIconId, onEmptySeat }: {
           <div className="flex gap-1.5">
             {Array.from({ length: 5 }, (_, i) => state.board[i] ?
               <motion.div key={state.board[i].id} initial={reduced ? false : { opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25, delay: i * .04 }}>
-                <PlayingCard card={state.board[i]} size="lg" />
-              </motion.div> : <EmptyCardSlot key={i} size="lg" label={BOARD_LABEL[i]} />)}
+                <PlayingCard card={state.board[i]} size="md" />
+              </motion.div> : <EmptyCardSlot key={i} size="md" label={BOARD_LABEL[i]} />)}
           </div>
           <span className="text-[9px] font-bold uppercase tracking-[.22em] text-white/45">{STREET[state.street]}</span>
         </div>
