@@ -7,8 +7,9 @@ está na [API de Economia](../../../../api/src/modules/economy/README.md).
 | Componente | Responsabilidade / consumidor |
 |---|---|
 | [DepositModal](components/DepositModal.tsx) | Container das abas de depósito e saque; montado pelo Layout. Fechar restaura a aba inicial. |
-| [DepositTab](components/DepositTab.tsx) | Consulta pacotes, cria pedido Pix, exibe QR/copia código e acompanha status pelo SDK. |
-| [SaqueTab](components/SaqueTab.tsx) | Formulário e histórico dos próprios saques; confirma valor e chama API. |
+| [DepositTab](components/DepositTab.tsx) | Consulta pacotes, cria pedido Pix, exibe QR/copia código e acompanha status pelo SDK. **Desativado por enquanto**: `DEPOSITO_ATIVO = false` renderiza [EmDesenvolvimento](components/EmDesenvolvimento.tsx). |
+| [SaqueTab](components/SaqueTab.tsx) | Formulário e histórico dos próprios saques; confirma valor e chama API. **Desativado por enquanto**: `SAQUE_ATIVO = false` renderiza [EmDesenvolvimento](components/EmDesenvolvimento.tsx). |
+| [EmDesenvolvimento](components/EmDesenvolvimento.tsx) | Aviso "Projeto em desenvolvimento — logo traremos essa funcionalidade" usado pelas duas abas cortadas. |
 | [SaquesPix](components/SaquesPix.tsx) | Fila administrativa e decisão paid/rejected com decisionId; consumido pelo painel Admin. |
 | [CarteiraEStrikes](components/CarteiraEStrikes.tsx) | Saldo disponível/reservado, salas que seguram valores e estado de elegibilidade; consumido por Perfil. |
 

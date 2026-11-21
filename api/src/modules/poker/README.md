@@ -1,4 +1,4 @@
-# Sala M7 (poker) — essência EA
+# Sala M7 (poker) — saldo do site (E)
 
 ## Fronteira HTTP
 
@@ -10,10 +10,11 @@ Bearer).
 |---|---|---|
 | [routes.ts](routes.ts), `/api/poker` | `GET /rooms` | Público, identidade opcional. `{ rooms }`: mesa da casa `m7` e mesas abertas públicas; privadas aparecem somente para o dono. |
 | [routes.ts](routes.ts) | `POST /rooms` | Autenticado. `{ name, sb, bb, seats, isPrivate, password?, valendoEssencia }`; devolve `{ ok, room }`. |
-| [routes.ts](routes.ts) | `POST /buyin` | Autenticado. `{ roomId, buyIn, password? }`; debita EA quando aplicável e abre sessão. Devolve `{ ok, sessionId, ea }`. |
-| [routes.ts](routes.ts) | `POST /cashout` | Autenticado. `{ sessionId, stack }`; credita EA e fecha a sessão. Devolve `{ ok, ea, payout }`. |
+| [routes.ts](routes.ts) | `POST /buyin` | Autenticado. `{ roomId, buyIn, password? }`; debita o saldo do site (`mc`) quando aplicável e abre sessão. Devolve `{ ok, sessionId, saldo }`. Sessão aberta na mesma mesa é reaproveitada sem novo débito. |
+| [routes.ts](routes.ts) | `POST /cashout` | Autenticado. `{ sessionId, stack }`; credita `mc` e fecha a sessão. Devolve `{ ok, saldo, payout }`. |
 | [routes.ts](routes.ts), `/api/poker` | `GET /tables` | Público. Lobby das mesas online abertas e públicas: `{ tables }` com `{ id, name, sb, bb, buyIn, seats, ocupados, status }`. `ocupados` conta `poker_sessions` abertas por `roomId`. |
 | [routes.ts](routes.ts) | `POST /tables` | Autenticado. `{ sb, bb, seats, name? }`; cria a sala pública com as mesmas faixas de blind/lugares e devolve `{ ok, tableId }`. Buy-in não vem do corpo: `100 * bb`. |
+| [routes.ts](routes.ts) | `GET /tables/:id/state` | Público, identidade opcional (sem sessão = espectador). Proxy da rota interna do realtime (`GET /internal/poker/state`, `POKER_REALTIME_URL`): devolve `{ state }` com a **mesma** redação do `poker_state`, `Cache-Control: no-store`; repassa 404 `mesa_nao_encontrada` e devolve 503 `estado_indisponivel` em rede/timeout. Teto de 30 leituras/min por IP (`429 rate_limited` + `Retry-After`). Fallback local só em dev/teste sem realtime. |
 
 ## Mesa online — autoridade do servidor (fase 1)
 
@@ -37,21 +38,31 @@ de buy-in/cashout continuam em `poker_rooms`/`poker_sessions`.
 - **Saída no meio da mão**: `poker_leave` folda na hora e libera a vaga quando a
   mão termina (as fichas já apostadas seguem no pote). O cashout da sessão
   continua sendo o `POST /api/poker/cashout`.
+- **Escolha e troca de vaga**: `poker_sit` aceita `seat`; o jogador pode trocar
+  de cadeira na mesma sala fora de mão, levando o próprio stack e liberando a
+  anterior. No meio da mão a troca é `mao_em_andamento` — sair da mão continua
+  sendo `poker_leave` (fold).
+- **Polling de segurança**: `GET /tables/:id/state` é servido pelo app via proxy
+  à rota interna do realtime (`/internal/poker/state`) — a única que vê a mão em
+  memória. A redação é a mesma do WebSocket e sem cache; o teto é 30 leituras/min
+  por IP. O cliente só consulta quando o último `poker_state` tem mais de 10 s ou
+  o socket está fechado/reconectando.
 
 ### Protocolo `/ws/poker`
 
 O upgrade é roteado em [realtime/index.ts](../../realtime/index.ts) depois do
 mesmo handshake do resto do WebSocket (`Origin` + `m7_session`). Sem sessão a
-conexão recebe 401 — aqui não há visitante.
+conexão entra como espectador (assina, recebe a redação sem cartas fechadas; não
+senta nem age).
 
 | Sentido | Mensagem | Contrato |
 |---|---|---|
 | Cliente → servidor | `{ t: 'poker_subscribe', tableId }` | Assina uma sala aberta de `poker_rooms`; materializa a mesa em memória e devolve o snapshot. |
-| Cliente → servidor | `{ t: 'poker_sit' }` | Senta na primeira vaga livre da mesa assinada, usando a sessão de buy-in. |
+| Cliente → servidor | `{ t: 'poker_sit', seat? }` | Senta na vaga `seat` (0..lugares-1) ou, sem `seat`, na primeira livre, usando a sessão de buy-in. Vaga de outro = `assento_ocupado`; fora do intervalo/não inteiro = `assento_invalido`. Já sentado: mesma vaga é no-op; outra vaga troca de cadeira fora de mão (mesmo stack), no meio da mão = `mao_em_andamento`. |
 | Cliente → servidor | `{ t: 'poker_action', action }` | `action: { type: 'fold'|'check'|'call'|'bet'|'raise'|'allin', amount? }`, validada por `legalActions`; fora da vez = `poker_error: fora_da_vez`. |
 | Cliente → servidor | `{ t: 'poker_leave' }` | Sai do assento (fold imediato no meio da mão). |
 | Servidor → cliente | `{ t: 'poker_state', state }` | Snapshot **redigido** para aquele jogador, no subscribe e a cada mudança da mesa. |
-| Servidor → cliente | `{ t: 'poker_error', erro }` | Ação ilegal, mesa cheia, sessão ausente, `rate_limited`. Não derruba a conexão. |
+| Servidor → cliente | `{ t: 'poker_error', erro }` | Ação ilegal, mesa cheia, sessão ausente, assento inválido/ocupado, `mao_em_andamento`, `rate_limited`. Não derruba a conexão. |
 
 Limite de 10 mensagens/s por socket (janela de 1 s).
 
@@ -70,11 +81,12 @@ Limite de 10 mensagens/s por socket (janela de 1 s).
 
 ## Regras e invariantes
 
-- **EA é moeda de jogo separada de MC**: nenhuma função daqui toca `mc` ou
-  `mc_reservado`; EA não é sacável, não entra em reserva de sala apostada e não
-  participa de Pix. O ledger usa `currency = 'ea'` e os kinds `poker_buyin`
-  (amount negativo) e `poker_cashout` (amount positivo), sempre com
-  `balance_after` e `ref_id` da sessão.
+- **Moeda única**: `user_wallets.mc` é o saldo do site (a Essência, sacável por
+  Pix) e a moeda da mesa. A antiga coluna `ea` foi fundida em `mc` pela migration
+  0003 e não existe mais. O ledger novo usa `currency = 'mc'` e os kinds
+  `poker_buyin` (amount negativo) e `poker_cashout` (amount positivo), sempre com
+  `balance_after` e `ref_id` da sessão. As linhas históricas com
+  `currency = 'ea'` permanecem intactas como registro do que era EA à época.
 - Há uma única mesa da casa: `m7`, buy-in exato 2000, blinds 10/20 e 6 lugares.
   Não há tiers, classificação ou raridade. A rodada determina as apostas.
 - Mesas criadas têm nome após trim de 3..40 caracteres, lugares inteiros 2..6
@@ -90,33 +102,43 @@ Limite de 10 mensagens/s por socket (janela de 1 s).
   por `roomId`, não bots. Mesas do banco são ordenadas por criação decrescente.
 - Buy-in aceita `m7` ou uma mesa persistida aberta, com valor exato da mesa.
   Mesa inexistente/fechada = 400 `mesa_invalida`; valor divergente = 400
-  `valor_invalido`; saldo EA insuficiente = 400 `saldo_insuficiente`.
+  `valor_invalido`; saldo `mc` insuficiente = 400 `saldo_insuficiente`.
   Criação inválida retorna 400 `{ ok: false, erro, error }` sem inserir mesa.
 - Treino abre sessão com buy-in zero, sem débito ou ledger. Cashout de treino
-  fecha com payout zero, sem crédito ou ledger: fichas de treino não viram EA.
+  fecha com payout zero, sem crédito ou ledger: fichas de treino não viram saldo.
   Criação e entrada são silenciosas, sem notificação, banner ou e-mail.
 - As duas operações rodam em transação com lock da carteira
   (`SELECT ... FOR UPDATE`). Sessão de outro jogador ou inexistente = 404
   `sessao_nao_encontrada`; cashout repetido na mesma sessão = 400
   `sessao_encerrada`, sem creditar de novo. `stack` é inteiro 0..2000000.
-- O grant inicial de 2.000 EA é SQL da migration incremental (kind
-  `poker_grant`, currency `ea`, `ref_id = 'grant_inicial_2000_ea'`), idempotente
-  pelo índice único parcial `idx_ledger_poker_grant_unico`. Não há notificação,
-  banner ou e-mail.
+- O grant inicial de 2.000 é histórico: linha `poker_grant` em `currency 'ea'`,
+  criada pela migration 0001 e preservada. O índice único
+  `idx_ledger_poker_grant_unico` passou a valer só por `(user_id, kind)`, então o
+  grant continua único mesmo com a moeda renomeada. Não há notificação, banner
+  ou e-mail.
 
 ## Limitações conhecidas (não são furos silenciosos)
 
 A mesa online já é autoridade do servidor para baralho, turno, apostas e
 resultado, mas o `stack` do cashout continua **informado pelo cliente**: o
 servidor não persiste o resultado da mão nem reexecuta o caixa da sessão na fase
-1. Como EA não é sacável e nunca vira MC, a exposição é de saldo de jogo
-fictício — não há conversão financeira nem Pix nesse caminho.
+1. Com a moeda única, esse valor entra em `mc` — o saldo do site, sacável por
+Pix —, então a exposição deixou de ser só de moeda fictícia. Enquanto o cashout
+não for validado pelo estado da mesa, manter saque/Pix bloqueado
+(`WITHDRAWALS_ENABLED`) é requisito de segurança: o teto `stack <= 2.000.000`
+não impede um cliente de informar fichas que nunca ganhou.
 
 O estado da mesa é por processo e em memória. A API cria a sala em `poker_rooms`;
 quem serve `/ws/poker` (processo do realtime) materializa a mesa no primeiro
 `poker_subscribe`. Reinício do realtime encerra as mesas; a API também mantém um
 registro em memória próprio (inofensivo, mas não compartilhado). Persistir mãos e
 sobreviver a restart é fase 2.
+
+O `GET /tables/:id/state` não lê a memória local: o app faz proxy à rota interna
+do realtime (`GET /internal/poker/state`, `POKER_REALTIME_URL`), que é quem
+materializa a mesa e conhece a mão. Realtime fora do ar/timeout = 503
+`estado_indisponivel`; o fallback local do app existe só para teste/dev e nunca
+terá a mão real. A porta interna do realtime não é publicada.
 
 A mesa da casa `m7` e o treino seguem no fluxo do cliente contra bots até a fase
 2; `GET /tables` lista só salas persistidas.
@@ -125,16 +147,21 @@ A mesa da casa `m7` e o treino seguem no fluxo do cliente contra bots até a fas
 
 SDK `api.poker` em [web/src/lib/api.ts](../../../../web/src/lib/api.ts) e as
 telas de `web/src/features/salas/poker`. Persistência em `db/schema/poker.ts`
-(`poker_rooms` e `poker_sessions`) e `db/schema/identidade.ts` (`user_wallets.ea`); saldo exposto
-por `GET /api/wallet/balance` ([Economia](../economy/README.md)).
+(`poker_rooms` e `poker_sessions`) e `db/schema/identidade.ts` (`user_wallets.mc`,
+saldo único); saldo exposto por `GET /api/wallet/balance`
+([Economia](../economy/README.md)).
 
 Verificação: [poker-rooms.test.ts](../../../test/poker-rooms.test.ts) (HTTP real,
 visibilidade, validações, senha, valor calculado, treino e ocupação),
 [poker-online.test.ts](../../../test/poker-online.test.ts) (mesa em memória com
 relógio injetado: entrada/saída, turno, auto check/fold, redação das cartas,
-showdown, side pot e `/tables` com PGlite) e
+showdown, side pot e `/tables` com PGlite; proxy do estado com `fetch` stub
+(200/404/timeout/fallback local e 429) e
 [poker-essencia.test.ts](../../../test/poker-essencia.test.ts) em
-[ambiente isolado](../../../../README.md#testes-da-api) (grant idempotente,
-buy-in, cashout e recusas). PGlite não homologa concorrência real de PostgreSQL
+[ambiente isolado](../../../../README.md#testes-da-api) (migration 0003 fundindo
+EA em `mc`, buy-in repetido, sessão órfã reembolsada, buy-in/cashout em `mc` e
+recusas). PGlite não homologa concorrência real de PostgreSQL
 nem as telas; o socket `/ws/poker` e seus timers reais não têm teste de rede —
-a unidade injeta o relógio e chama `processarTimers` direto.
+a unidade injeta o relógio e chama `processarTimers` direto. O endpoint HTTP
+interno do realtime (`/internal/poker/state`) também não tem teste automatizado:
+o teste do proxy cobre o contrato do lado do app.

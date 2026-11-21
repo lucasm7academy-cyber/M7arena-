@@ -14,15 +14,15 @@ const RARITY: Record<ShopItem['rarity'], { cor: string; label: string }> = {
 
 export interface EssenceShopProps {
   items: ShopItem[];
-  ea?: number | null;
+  saldo?: number | null;
 }
 
-export function EssenceShop({ items, ea }: EssenceShopProps) {
+export function EssenceShop({ items, saldo }: EssenceShopProps) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {items.map((item) => {
         const raridade = RARITY[item.rarity];
-        const falta = typeof ea === 'number' ? Math.max(0, item.price - ea) : 0;
+        const falta = typeof saldo === 'number' ? Math.max(0, item.price - saldo) : 0;
 
         return (
           <article
@@ -71,12 +71,12 @@ export function EssenceShop({ items, ea }: EssenceShopProps) {
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1 text-[13px] font-black tabular-nums text-[#6fe3d0]">
                   <EssenceIcon size={12} />
-                  {item.price === 0 ? 'Incluso' : `${formatChips(item.price)} EA`}
+                  {item.price === 0 ? 'Incluso' : `${formatChips(item.price)} E`}
                 </span>
                 <button
                   type="button"
                   disabled
-                  title="A loja de essência ainda não está liberada"
+                  title="A loja ainda não está liberada"
                   aria-label={`Comprar ${item.name} — em breve`}
                   className="flex cursor-not-allowed items-center gap-1 rounded-[3px] border border-white/10 bg-white/[0.03] px-2 py-1 text-[9px] font-black uppercase tracking-wider text-white/35"
                 >
@@ -87,7 +87,7 @@ export function EssenceShop({ items, ea }: EssenceShopProps) {
 
               {falta > 0 && item.price > 0 && (
                 <p className="text-[9px] font-bold uppercase tracking-wider text-white/25">
-                  Faltam {formatChips(falta)} EA
+                  Faltam {formatChips(falta)} E
                 </p>
               )}
             </div>

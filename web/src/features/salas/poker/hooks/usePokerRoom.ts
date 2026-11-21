@@ -34,9 +34,8 @@ export interface ResultadoSaque {
 }
 
 const MENSAGENS: Record<string, string> = {
-  saldo_insuficiente: 'Saldo de essência insuficiente para este buy-in.',
-  ea_insuficiente: 'Saldo de essência insuficiente para este buy-in.',
-  insuficiente: 'Saldo de essência insuficiente para este buy-in.',
+  saldo_insuficiente: 'Saldo insuficiente em E para o buy-in desta mesa.',
+  insuficiente: 'Saldo insuficiente em E para o buy-in desta mesa.',
   nao_autenticado: 'Sua sessão expirou. Entre novamente para sentar na mesa.',
   nao_autorizado: 'Sua sessão expirou. Entre novamente para sentar na mesa.',
   mesa_cheia: 'Esta mesa lotou. Escolha outra sala.',
@@ -72,7 +71,8 @@ export interface UsePokerRoom {
   fase: PokerPhase;
   mensagem: string | null;
   falta: number;
-  ea: number | null;
+  /** Saldo do site em E (moeda única), lido de `wallet.mc`. */
+  saldo: number | null;
   sessaoId: string | null;
   estado: PokerState | null;
   heroi: Seat | null;
@@ -105,7 +105,7 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
   const [fase, setFase] = useState<PokerPhase>('carregando');
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [falta, setFalta] = useState(0);
-  const [ea, setEa] = useState<number | null>(null);
+  const [saldo, setSaldo] = useState<number | null>(null);
   const [sessaoId, setSessaoId] = useState<string | null>(null);
   const [sacando, setSacando] = useState(false);
   const [erroSaque, setErroSaque] = useState<string | null>(null);
@@ -186,7 +186,7 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
 
   useEffect(() => {
     if (demoRef.current) {
-      setEa(buyIn);
+      setSaldo(buyIn);
       setSessaoId('demo');
       setMensagem(null);
       // Mesa de revisão: mesmo stack do buy-in, sem passar pelo servidor.
@@ -220,18 +220,18 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
       setMensagem(null);
       setFalta(0);
 
-      // Saldo primeiro: sem essência, a entrada é bloqueada com o valor que falta.
-      let saldo: number | null = null;
+      // Saldo primeiro: sem E, a entrada é bloqueada com o valor que falta.
+      let saldoAtual: number | null = null;
       try {
         const carteira = await api.wallet.balance();
-        saldo = typeof carteira?.ea === 'number' ? carteira.ea : null;
-        setEa(saldo);
+        saldoAtual = typeof carteira?.mc === 'number' ? carteira.mc : null;
+        setSaldo(saldoAtual);
       } catch {
         // Sem leitura do saldo seguimos para o buy-in: o servidor é a autoridade.
       }
 
-      if (saldo !== null && saldo < buyIn) {
-        setFalta(buyIn - saldo);
+      if (saldoAtual !== null && saldoAtual < buyIn) {
+        setFalta(buyIn - saldoAtual);
         setFase('sem-saldo');
         return;
       }
@@ -240,23 +240,19 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
         const resposta = await api.poker.buyIn(roomId, buyIn, password);
 
         if (!resposta?.ok || !resposta.sessionId) {
-          if (typeof resposta?.ea === 'number') {
-            setEa(resposta.ea);
-            setFalta(Math.max(0, buyIn - resposta.ea));
-          } else if (saldo !== null) {
-            setFalta(Math.max(0, buyIn - saldo));
+          if (typeof resposta?.saldo === 'number') {
+            setSaldo(resposta.saldo);
+            setFalta(Math.max(0, buyIn - resposta.saldo));
+          } else if (saldoAtual !== null) {
+            setFalta(Math.max(0, buyIn - saldoAtual));
           }
           setMensagem(mensagemErro(resposta?.erro));
-          setFase(
-            resposta?.erro === 'saldo_insuficiente' || resposta?.erro === 'ea_insuficiente'
-              ? 'sem-saldo'
-              : 'erro',
-          );
+          setFase(resposta?.erro === 'saldo_insuficiente' ? 'sem-saldo' : 'erro');
           return;
         }
 
         setSessaoId(resposta.sessionId);
-        if (typeof resposta.ea === 'number') setEa(resposta.ea);
+        if (typeof resposta.saldo === 'number') setSaldo(resposta.saldo);
 
         const mesa = createTable({
           heroName: nomeHeroi,
@@ -277,8 +273,8 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
           // O servidor recusou por saldo: busca o valor atual para dizer quanto falta.
           try {
             const carteira = await api.wallet.balance();
-            const atual = typeof carteira?.ea === 'number' ? carteira.ea : null;
-            setEa(atual);
+            const atual = typeof carteira?.mc === 'number' ? carteira.mc : null;
+            setSaldo(atual);
             if (atual !== null) setFalta(Math.max(0, buyIn - atual));
           } catch {
             /* mantém a recusa do servidor */
@@ -443,7 +439,7 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
         setErroSaque(mensagemErro(resposta?.erro));
         return { ok: false, payout: 0 };
       }
-      if (typeof resposta.ea === 'number') setEa(resposta.ea);
+      if (typeof resposta.saldo === 'number') setSaldo(resposta.saldo);
       setSessaoId(null);
       return { ok: true, payout: resposta.payout ?? stack };
     } catch (erro) {
@@ -494,7 +490,7 @@ export function usePokerRoom(room: PokerRoom, password?: string, assentoInicial 
     fase,
     mensagem,
     falta,
-    ea,
+    saldo,
     sessaoId,
     estado,
     heroi,

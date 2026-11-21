@@ -9,6 +9,11 @@ import { processarWebhook } from "../../lib/pagamentos.js";
 
 export const paymentsRouter = Router();
 
+/** Interruptor operacional: depósito ligado só com `PAYMENTS_ENABLED=true`. */
+function pagamentosAtivos(): boolean {
+  return process.env.PAYMENTS_ENABLED === "true";
+}
+
 /**
  * Gateway de pagamento de MC (ADR-031) — Mercado Pago, Checkout Transparente,
  * PIX. Substitui as edge functions `create-mercado-pago-order` e
@@ -44,6 +49,15 @@ paymentsRouter.get("/packages", async (_req, res) => {
 // POST /api/payments/mc/order — autenticado. Cria pedido PIX no Mercado Pago e
 // grava em `payments` com `mc_credit` (base+bônus) definido no servidor.
 paymentsRouter.post("/mc/order", async (req, res) => {
+  // Depósito cortado enquanto o projeto está em desenvolvimento: a UI mostra o
+  // aviso e o servidor recusa o pedido (nenhum PIX é gerado). Reativar =
+  // PAYMENTS_ENABLED=true no ambiente.
+  if (!pagamentosAtivos()) {
+    return res.status(503).json({
+      error: "funcionalidade_em_desenvolvimento",
+      mensagem: "Projeto em desenvolvimento — logo traremos essa funcionalidade.",
+    });
+  }
   try {
     const user = await getAuthUser(req);
     if (!user) return res.status(401).json({ error: "nao_autenticado" });

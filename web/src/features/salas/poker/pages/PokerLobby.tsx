@@ -107,7 +107,7 @@ function CriarMesaModal({
             </label>
           </div>
           <p className="text-[11px] leading-relaxed text-white/45">
-            Entrada de {formatChips(100 * bb)} EA (100 BB), debitada pelo servidor ao sentar. A mesa nasce pública.
+            Entrada de {formatChips(100 * bb)} E (100 BB), debitada pelo servidor ao sentar. A mesa nasce pública.
           </p>
           {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
           <button
@@ -128,7 +128,7 @@ function CriarMesaModal({
 export default function PokerLobby() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [ea, setEa] = useState<number | null>(null);
+  const [saldo, setSaldo] = useState<number | null>(null);
   const [mesas, setMesas] = useState<LobbyRoom[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -137,8 +137,8 @@ export default function PokerLobby() {
 
   useEffect(() => {
     let alive = true;
-    setEa(null);
-    if (user) api.wallet.balance().then((wallet) => { if (alive) setEa(typeof wallet.ea === 'number' ? wallet.ea : null); }).catch(() => {});
+    setSaldo(null);
+    if (user) api.wallet.balance().then((wallet) => { if (alive) setSaldo(typeof wallet.mc === 'number' ? wallet.mc : null); }).catch(() => {});
     return () => { alive = false; };
   }, [user]);
 
@@ -165,7 +165,7 @@ export default function PokerLobby() {
         <header className="flex flex-wrap items-end justify-between gap-5 border-b border-white/10 pb-6">
           <div><p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-400">Poker · Texas Hold'em</p><h1 className="mt-2 font-anton text-5xl uppercase italic leading-none tracking-tight sm:text-6xl">Sala M7</h1><p className="mt-3 max-w-lg text-sm leading-relaxed text-white/50">Mesas online abertas pela casa e pelos jogadores.<br className="hidden sm:block" /> O pote e as apostas se decidem a cada rodada.</p></div>
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-400/5 px-4 py-2"><EssenceIcon size={18} /><div><p className="text-[8px] font-black uppercase tracking-[0.2em] text-white/40">Seu saldo</p><p className="text-sm font-black tabular-nums text-cyan-200">{ea === null ? '—' : formatChips(ea)} EA</p></div></div>
+            <div className="flex items-center gap-2 rounded-full border border-cyan-400/25 bg-cyan-400/5 px-4 py-2"><EssenceIcon size={18} /><div><p className="text-[8px] font-black uppercase tracking-[0.2em] text-white/40">Seu saldo em E</p><p className="text-sm font-black tabular-nums text-cyan-200">{saldo === null ? '—' : formatChips(saldo)} E</p></div></div>
             {(user?.roles?.includes('admin') || user?.roles?.includes('proprietario')) && (
               <button type="button" onClick={() => setCreating(true)} className="flex items-center gap-2 bg-emerald-400 px-4 py-3 text-[11px] font-black uppercase tracking-wider text-black transition hover:brightness-110" style={{ clipPath: CUT_BUTTON }}><Plus className="h-4 w-4" />Criar mesa</button>
             )}          </div>
@@ -176,13 +176,13 @@ export default function PokerLobby() {
           {loading && <p role="status" className="mb-3 text-xs text-white/40">Buscando mesas…</p>}
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{mesas.map((mesa, i) => <RoomCard key={mesa.id} room={mesa} indice={i} onEnter={() => navigate(`/sala-m7/${mesa.id}`)} />)}</div>
           {!loading && !mesas.length && <p className="border border-dashed border-white/10 p-6 text-center text-sm text-white/50">Nenhuma mesa aberta — crie a primeira</p>}
-          <p className="mt-4 text-[11px] text-white/35">Mesas públicas criadas pelos jogadores. A entrada em essência e a ocupação são conferidas pelo servidor.</p>
+          <p className="mt-4 text-[11px] text-white/35">Mesas públicas criadas pelos jogadores. A entrada em E e a ocupação são conferidas pelo servidor.</p>
         </section>
         <details className="rounded-[8px] border border-white/10 bg-[rgba(13,13,13,0.8)] p-4 backdrop-blur">
-          <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.2em] text-white/50">Loja de essência · em breve</summary>
-          <div className="mt-5"><EssenceShop items={SHOP_ITEMS} ea={ea} /></div>
+          <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.2em] text-white/50">Loja · em breve</summary>
+          <div className="mt-5"><EssenceShop items={SHOP_ITEMS} saldo={saldo} /></div>
         </details>
-        <footer className="border-t border-white/10 pt-4 text-[11px] leading-relaxed text-white/35">Mesas online com jogadores reais, no navegador. Essência Azul (EA) é fictícia, não é sacável e não se converte em dinheiro. O servidor controla a entrada e o resgate do caixa.</footer>
+        <footer className="border-t border-white/10 pt-4 text-[11px] leading-relaxed text-white/35">Mesas online com jogadores reais, no navegador. O saldo em E é a moeda do site; o servidor controla a entrada e o resgate do caixa.</footer>
       </div>
       {creating && (
         <CriarMesaModal

@@ -184,15 +184,10 @@ export type ApiLegacyTournamentAgenda = ApiLegacyTournamentCard & {
 /** Seções pesadas do detalhe, carregadas por aba. */
 export type TournamentSection = "cronograma" | "classificacao" | "grupos" | "chaves";
 
-/** Saldo de E/E no shape que as telas do fork consomem. */
+/** Saldo de E (moeda única do site) no shape que as telas do fork consomem. */
 export interface ApiWalletBalance {
   userId: string;
   mc: number;
-  /**
-   * Essência (EA) — moeda de jogo da Sala M7. Besteira separada de MC: não é
-   * sacável, não entra em `mcReservado` e não participa do Pix.
-   */
-  ea?: number;
   /** E travado em salas apostadas ativas (design v3 §11 — "em partida"). */
   mcReservado?: number;
   /** Salas apostadas ativas que seguram a reserva — valor vira link no perfil. */
@@ -659,11 +654,11 @@ export interface ApiAimSubmitResult {
   erro?: string;
 }
 
-/** Buy-in da Sala M7 (essência EA; nunca MC). */
+/** Buy-in da Sala M7: debita o saldo em E do site. */
 export interface ApiPokerBuyInResult {
   ok: boolean;
   sessionId?: string;
-  ea?: number;
+  saldo?: number;
   erro?: string;
 }
 
@@ -704,10 +699,10 @@ export interface ApiPokerRoomInput {  name: string;
   password?: string;
 }
 
-/** Caixa da mesa de poker de volta para a essência. */
+/** Caixa da mesa de poker de volta ao saldo em E. */
 export interface ApiPokerCashOutResult {
   ok: boolean;
-  ea?: number;
+  saldo?: number;
   payout?: number;
   erro?: string;
 }
@@ -1139,7 +1134,7 @@ export const api = {
   /**
    * Sala M7 (poker Texas Hold'em) — a mesa roda no cliente com o motor de
    * `features/salas/poker/domain`; aqui só o que precisa de autoridade do
-   * servidor: buy-in e caixa da essência (EA), sempre separada de MC.
+   * servidor: buy-in e caixa, sempre no saldo em E do site.
    */
   poker: {
     /** Mesas da casa + mesas criadas por jogadores (privadas só para o dono). */
@@ -1149,13 +1144,13 @@ export const api = {
     /** Cria mesa online (blinds/lugares validados no servidor). */
     createTable: (data: { sb: number; bb: number; seats: number }) =>
       api.post<{ ok: boolean; tableId: string; erro?: string }>("/poker/tables", data),
-    /** Cria a própria mesa (pública/privada, valendo essência ou não). */
+    /** Cria a própria mesa (pública/privada, valendo E ou não). */
     createRoom: (data: ApiPokerRoomInput) =>
       api.post<{ ok: boolean; room: ApiPokerRoom; erro?: string }>("/poker/rooms", data),
     /** Debita o buy-in da mesa e abre uma sessão de poker. */
     buyIn: (roomId: string, buyIn: number, password?: string) =>
       api.post<ApiPokerBuyInResult>("/poker/buyin", { roomId, buyIn, password }),
-    /** Fecha a sessão e devolve o stack restante para a essência. */
+    /** Fecha a sessão e devolve o stack restante para o saldo em E. */
     cashOut: (sessionId: string, stack: number) =>
       api.post<ApiPokerCashOutResult>("/poker/cashout", { sessionId, stack }),
   },

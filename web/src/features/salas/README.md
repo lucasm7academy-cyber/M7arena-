@@ -43,7 +43,7 @@ do treino pertencem ao [README de Mira](../aim/README.md).
 - [RoomCard](poker/components/RoomCard.tsx) adapta as leituras HTTP
   (`ApiPokerRoom` e `ApiPokerTable`, via `toLobbyRoom`/`toOnlineLobbyRoom`) para
   o modelo de apresentação do motor. Cards seguem bordas/recortes da vitrine:
-  verde para essência, azul para treino e roxo para privada, sem classificação
+  verde para E, azul para treino e roxo para privada, sem classificação
   por valor; mesa online mostra o status “Aberta” no selo.
 - [PokerRoomModal](poker/components/PokerRoomModal.tsx) cria mesa pelo SDK HTTP
   genérico (`api.post('/poker/rooms', body)`): nome, blinds 5/10, 10/20, 25/50 ou
@@ -61,27 +61,59 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   [usePokerOnline](poker/hooks/usePokerOnline.ts) chama
   `api.poker.buyIn(room.id, room.buyIn, senha?)`, abre
   `wss://<host>/ws/poker?table=<tableId>` (em dev, o realtime em `:3001`) e envia
-  `poker_subscribe`; no primeiro `poker_state` manda `poker_sit`. Cada
-  `poker_state` substitui o estado da tela — a partida real não roda motor
-  local. `poker_action` transporta só `{type, amount}`; `poker_error` vira aviso
-  passageiro no console da mesa (`fora_da_vez`, `acao_invalida`, `sem_sessao`,
-  `valor_invalido`, …) sem derrubar a tela. Ao sair, `poker_leave` libera a vaga
-  e `api.poker.cashOut(sessionId, stack)` devolve o stack à essência.
+  `poker_subscribe`. Cada `poker_state` substitui o estado da tela — a partida
+  real não roda motor local. `poker_action` transporta só `{type, amount}`;
+  `poker_error` vira aviso passageiro no console da mesa (`fora_da_vez`,
+  `acao_invalida`, `sem_sessao`, `valor_invalido`, …) sem derrubar a tela. Ao
+  sair, `poker_leave` libera a vaga e `api.poker.cashOut(sessionId, stack)`
+  devolve o stack ao saldo do site (E).
+- **Sem sentar automático**: depois do buy-in a mesa abre com o jogador sem
+  vaga; o console mostra “Escolha uma vaga para sentar” e cada cadeira livre
+  mostra “Sentar aqui”. O clique chama `sentar(index)` → `poker_sit {seat}`;
+  `?assento=N` apenas destaca a cadeira N, não senta. Sentado, clicar em outra
+  vaga pede a troca; `assento_ocupado`, `assento_invalido` e `mao_em_andamento`
+  (“Aguarde a mão terminar para trocar de vaga.”) viram aviso e não mudam a
+  tela. O prazo de 10 s + reembolso vale só para quem ainda está sem vaga — uma
+  troca recusada não devolve o buy-in.
+- **Sair da vaga** (`poker_leave` + cashout) devolve o caixa e mantém o jogador
+  na mesa, livre para escolher outra cadeira; sem sessão, o clique na vaga
+  compra a entrada de novo. Sessão aberta sem vaga oferece no console “Sair da
+  mesa e devolver o buy-in”.
+- Espectador (sem sessão): o socket conecta e assina a mesa sem buy-in e sem
+  `poker_sit`; a redação vem com `voce: false` e nenhuma carta fechada. A mesa
+  aparece normal, mas a vaga livre e o console mostram “Entre para sentar” e
+  levam a `/login?next=/sala-m7/<id>`; o hook expõe `expectador`.
+- Logado sem saldo para o buy-in: a mesa abre em modo leitura (`semSaldo`) em vez
+  de virar tela de bloqueio. O console avisa “Sem fichas para sentar (faltam X)”
+  e a vaga mostra “Sem saldo”; ambos abrem o depósito pelo evento global
+  `m7:open-deposit`. Só `fase: 'erro'` bloqueia a mesa.
+- Falha de assento: `poker_error` com `poker_sit` pendente ou 10 s sem o assento
+  do herói no estado devolve o buy-in com
+  `api.poker.cashOut(sessionId, buyIn)` e mostra o erro — o saldo não fica
+  preso numa sessão que nunca virou vaga.
 - O servidor redige o estado por jogador: as cartas do próprio assento chegam
   abertas, as dos outros chegam como `cards: []` + `temCartas: true`, e o
   [PokerSeat](poker/components/PokerSeat.tsx) desenha o verso (`ocultas`).
-  Assento `vazio` é desenhado como botão “Entrar”, como na demo.
-- Reconexão com backoff de 1 s, 2 s, 4 s… até 10 s. O socket reabre, reenvia
-  `poker_subscribe` e repete `poker_sit` (idempotente no servidor), então vaga e
-  stack voltam. Durante a queda o último estado fica na tela e o console avisa
-  “Conexão com a mesa caiu”. Timers são limpos no unmount.
+  Assento `vazio` é desenhado como botão de vaga (“Sentar aqui” no online,
+  “Entrar” na demo e “Entre para sentar” para espectador).
+- Reconexão com backoff de 1 s, 2 s, 4 s… até 10 s. O socket reabre e reenvia
+  `poker_subscribe`; a vaga já ocupada volta no estado — não há `poker_sit`
+  automático. Uma vaga clicada com o socket fora fica pendente e é pedida no
+  primeiro estado da reconexão. Durante a queda o último estado fica na tela e o
+  console avisa “Conexão com a mesa caiu”. Timers são limpos no unmount.
+- Polling de segurança de 5 s (`GET /poker/tables/:id/state`, mesma redação do
+  `poker_state`): só busca quando o último estado tem mais de 10 s (socket mudo)
+  ou o socket está fechado/reconectando; pausa em aba oculta e volta no foco.
+  Resposta atrasada só entra se tiver `handNo`/`turnEndsAt` mais novos (ou se o
+  socket estiver fora) e nunca há duas requisições sobrepostas.
 - `?demo=1` existe só em DEV e mantém o motor local de
   [usePokerRoom](poker/hooks/usePokerRoom.ts) para revisar layout: buy-in
   simulado, bots, nova mão manual e check/fold automático. É um caminho separado
-  do jogo valendo EA, nunca o da partida real. Na demo, mesa grátis recebe
+  do jogo valendo E, nunca o da partida real. Na demo, mesa grátis recebe
   100 BB de fichas locais sem débito; cashout de treino fecha sem crédito/ledger,
-  sem converter fichas em EA. **EA é separada de MC**, não é sacável e não
-  participa de Pix/reservas MC. Buy-in/cashout e criação são autoridade da
+  sem converter fichas em E. Não existe moeda separada: `wallet.mc` é o saldo do
+  site (rótulo “E”) e é o mesmo que o buy-in debita e o cashout devolve.
+  Buy-in/cashout e criação são autoridade da
   [API de Poker](../../../../api/src/modules/poker/README.md).
 - A mesa mantém pote central, blinds no topo, aposta/pagar no HUD flutuante,
   feltro verde com ribalta dourada discreta, avatar com anel e stack em pill,
@@ -102,7 +134,7 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   offset atual — com offset zero, o tempo cai no relógio local sem bloquear a
   mesa.
 - Mão encerrada com `awards` exibe aviso de 4 s (`role="status"`,
-  `pointer-events-none`) na mesa: `"<Nome> levou <valor> EA · <tipo de mão>"`,
+  `pointer-events-none`) na mesa: `"<Nome> levou <valor> E · <tipo de mão>"`,
   usando `awards`/`seat.shown` do servidor (a demo preenche os mesmos campos no
   motor). Split lista os nomes e rotula `levaram`; vitória por fold (sem
   `shown`) informa `todos foldaram`.

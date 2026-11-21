@@ -6,13 +6,15 @@ import { pokerRooms, pokerSessions } from "../../../../db/schema/poker.js";
 
 /**
  * Mesa da Sala M7 (poker Texas Hold'em) — só o que precisa de autoridade do
- * servidor: buy-in debitado da essência (EA) e caixa devolvido ao encerrar.
+ * servidor: buy-in debitado do saldo do site (mc) e caixa devolvido ao encerrar.
  * A mesa em si roda no cliente (`web/src/features/salas/poker/domain`), então
  * o `stack` informado no cashout vem do cliente — ver README deste módulo.
  *
- * EA nunca se mistura com MC: nenhuma função daqui toca `mc`/`mc_reservado`,
- * não há saque e não há Pix. As funções recebem `tx` (transação da rota em
- * produção, o próprio `db` nos testes), como em `api/src/lib/withdrawals.ts`.
+ * Moeda única: `user_wallets.mc` é o saldo do site (sacável por Pix); a antiga
+ * EA foi fundida nele na migration 0003. As funções recebem `tx` (transação da
+ * rota em produção, o próprio `db` nos testes), como em
+ * `api/src/lib/withdrawals.ts`. O histórico do ledger com `currency = 'ea'` é
+ * preservado como registro do que era EA à época; lançamentos novos usam `mc`.
  */
 
 /** Allowlist do servidor: o preço do buy-in é exato, o cliente não escolhe. */
@@ -124,7 +126,7 @@ export class ErroPoker extends Error {
 
 /** Garante a linha da carteira antes do lock (usuário pode ainda não ter uma). */
 async function carteiraBloqueada(tx: any, userId: string) {
-  await tx.insert(userWallets).values({ userId, ea: 0 }).onConflictDoNothing();
+  await tx.insert(userWallets).values({ userId, mc: 0 }).onConflictDoNothing();
   const [carteira] = await tx
     .select()
     .from(userWallets)
@@ -135,7 +137,7 @@ async function carteiraBloqueada(tx: any, userId: string) {
   return carteira;
 }
 
-/** POST /api/poker/buyin — valida a mesa, debita EA e abre a sessão. */
+/** POST /api/poker/buyin — valida a mesa, debita o saldo (mc) e abre a sessão. */
 export async function comprarEntrada(tx: any, userId: string, body: any) {
   const roomId = typeof body?.roomId === "string" ? body.roomId.trim() : "";
   let esperado: number;
@@ -160,7 +162,7 @@ export async function comprarEntrada(tx: any, userId: string, body: any) {
 
   // Já existe sessão aberta nesta mesa? Reaproveita em vez de debitar de novo.
   // Sem isso, cada clique em "entrar" (ou reload no meio) cobrava um buy-in novo
-  // e deixava a essência presa em sessões órfãs.
+  // e deixava o saldo preso em sessões órfãs.
   const [aberta] = await tx
     .select()
     .from(pokerSessions)
@@ -168,16 +170,16 @@ export async function comprarEntrada(tx: any, userId: string, body: any) {
     .limit(1);
   if (aberta) {
     const [carteiraAtual] = await tx.select().from(userWallets).where(eq(userWallets.userId, userId)).limit(1);
-    return { sessionId: aberta.id, ea: carteiraAtual?.ea ?? 0 };
+    return { sessionId: aberta.id, saldo: carteiraAtual?.mc ?? 0 };
   }
 
   const carteira = await carteiraBloqueada(tx, userId);
-  if (carteira.ea < buyIn) throw new ErroPoker("saldo_insuficiente");
+  if (carteira.mc < buyIn) throw new ErroPoker("saldo_insuficiente");
 
-  const novoEa = carteira.ea - buyIn;
+  const novoSaldo = carteira.mc - buyIn;
   if (buyIn > 0) await tx
     .update(userWallets)
-    .set({ ea: novoEa, updatedAt: new Date() })
+    .set({ mc: novoSaldo, updatedAt: new Date() })
     .where(eq(userWallets.userId, userId));
 
   const [sessao] = await tx
@@ -187,21 +189,21 @@ export async function comprarEntrada(tx: any, userId: string, body: any) {
 
   if (buyIn > 0) await tx.insert(walletTransactions).values({
     userId,
-    currency: "ea",
+    currency: "mc",
     amount: -buyIn,
     kind: "poker_buyin",
     refType: "poker_session",
     refId: sessao.id,
-    balanceAfter: novoEa,
+    balanceAfter: novoSaldo,
   });
 
-  return { sessionId: sessao.id, ea: novoEa };
+  return { sessionId: sessao.id, saldo: novoSaldo };
 }
 
 /**
- * POST /api/poker/cashout — devolve o stack à EA e fecha a sessão uma única vez.
- * Sessão de outro usuário/inexistente = 404; já encerrada = 400
- * `sessao_encerrada`, sem creditar de novo.
+ * POST /api/poker/cashout — devolve o stack ao saldo do site (mc) e fecha a
+ * sessão uma única vez. Sessão de outro usuário/inexistente = 404; já encerrada
+ * = 400 `sessao_encerrada`, sem creditar de novo.
  */
 export async function fecharMesa(tx: any, userId: string, body: any) {
   const sessionId = typeof body?.sessionId === "string" ? body.sessionId.trim() : "";
@@ -223,12 +225,12 @@ export async function fecharMesa(tx: any, userId: string, body: any) {
   if (!sessao || sessao.userId !== userId) throw new ErroPoker("sessao_nao_encontrada", 404);
   if (sessao.status !== "open") throw new ErroPoker("sessao_encerrada");
 
-  // Fichas de treino não se convertem em essência no encerramento.
+  // Fichas de treino não se convertem em saldo no encerramento.
   const payout = sessao.buyIn === 0 ? 0 : stack;
-  const novoEa = carteira.ea + payout;
+  const novoSaldo = carteira.mc + payout;
   if (sessao.buyIn > 0) await tx
     .update(userWallets)
-    .set({ ea: novoEa, updatedAt: new Date() })
+    .set({ mc: novoSaldo, updatedAt: new Date() })
     .where(eq(userWallets.userId, userId));
 
   await tx
@@ -238,13 +240,13 @@ export async function fecharMesa(tx: any, userId: string, body: any) {
 
   if (sessao.buyIn > 0) await tx.insert(walletTransactions).values({
     userId,
-    currency: "ea",
+    currency: "mc",
     amount: payout,
     kind: "poker_cashout",
     refType: "poker_session",
     refId: sessionId,
-    balanceAfter: novoEa,
+    balanceAfter: novoSaldo,
   });
 
-  return { ea: novoEa, payout };
+  return { saldo: novoSaldo, payout };
 }

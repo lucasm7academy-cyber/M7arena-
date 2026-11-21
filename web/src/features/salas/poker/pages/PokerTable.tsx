@@ -1,8 +1,8 @@
 // Mesa da Sala M7 (/sala-m7/:roomId): feltro, assentos, board, HUD de ação,
-// histórico e o caixa da essência. Em partida real a tela desenha o estado que
+// histórico e o caixa em E. Em partida real a tela desenha o estado que
 // o servidor publica em `/ws/poker` (`usePokerOnline`): buy-in REST, ações por
 // socket e cashout no fechamento. O motor local só roda na demo de layout
-// (`?demo=1`, DEV), que é um caminho separado do jogo valendo essência.
+// (`?demo=1`, DEV), que é um caminho separado do jogo valendo E.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -39,7 +39,7 @@ interface FonteMesa {
   fase: PokerPhase;
   mensagem: string | null;
   falta: number;
-  ea: number | null;
+  saldo: number | null;
   sessaoId: string | null;
   estado: EstadoMesa | null;
   heroi: Seat | null;
@@ -59,10 +59,14 @@ interface FonteMesa {
   conectado?: boolean;
   /** Sem sessão: a mesa é só leitura (assistir), sem buy-in nem assento. */
   expectador?: boolean;
+  /** Logado sem saldo: mesa em modo leitura com aviso e atalho de depósito. */
+  semSaldo?: boolean;
   /** Nova mão manual — só existe na demo (online o servidor distribui sozinho). */
   novaMao?: () => void;
-  /** Sentar na primeira vaga livre — só existe na mesa online. */
-  sentar?: () => void;
+  /** Pede a vaga escolhida (online); compra a entrada se não houver sessão. */
+  sentar?: (seat?: number) => void;
+  /** Sai da vaga devolvendo o caixa e permanece na mesa escolhendo outra. */
+  sairDaVaga?: () => Promise<ResultadoSaque>;
   agir: (acao: Action) => void;
   sacar: () => Promise<ResultadoSaque>;
   tentarDeNovo: () => void;
@@ -134,14 +138,14 @@ function Preparando() {
 /* Mesa (visual)                                                     */
 /* ---------------------------------------------------------------- */
 
-function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: FonteMesa; modo: 'demo' | 'online'; password?: string }) {
+function MesaTela({ room, fonte, modo, password, assentoInicial }: { room: PokerRoom; fonte: FonteMesa; modo: 'demo' | 'online'; password?: string; assentoInicial?: number }) {
   const navigate = useNavigate();
   const { perfil } = usePerfil();
   const {
     fase,
     mensagem,
     falta,
-    ea,
+    saldo,
     estado,
     heroi,
     versao,
@@ -164,10 +168,17 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
   // Espectador: o hook assinou a mesa sem sessão. A tela desenha o mesmo
   // feltro, mas sem console de ação e com CTA para entrar na conta.
   const expectador = fonte.expectador === true;
+  // Logado sem saldo para o buy-in: a mesa abre em leitura em vez de bloquear;
+  // o aviso no console e a vaga levam ao depósito.
+  const semSaldo = fonte.semSaldo === true;
   const abrirLogin = useCallback(
     () => navigate(`/login?next=${encodeURIComponent(`/sala-m7/${room.id}`)}`),
     [navigate, room.id],
   );
+  const abrirDeposito = useCallback(() => {
+    // O modal de recarga vive no LayoutWrapper e escuta este evento global.
+    window.dispatchEvent(new Event('m7:open-deposit'));
+  }, []);
 
   const som = usePokerSound();
 
@@ -180,7 +191,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
   const [saidaAberta, setSaidaAberta] = useState(false);
   const [ausenteDaVaga, setAusenteDaVaga] = useState(false);
 
-  // Aviso da mão vencida: "Fulano levou 120 EA · Full house". O texto é
+  // Aviso da mão vencida: "Fulano levou 120 E · Full house". O texto é
   // derivado do resultado do servidor (`awards` + `seat.shown`) e some sozinho.
   const textoVencedor = useMemo(() => {
     if (!estado || estado.street !== 'complete' || estado.awards.length === 0) return null;
@@ -198,7 +209,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
       new Set(ganhadores.map((g) => g.mao).filter((mao): mao is string => !!mao)),
     );
     const detalhe = tipos.length ? tipos.join(' / ') : 'todos foldaram';
-    return `${nomes.join(' e ')} ${nomes.length > 1 ? 'levaram' : 'levou'} ${formatChips(total)} EA · ${detalhe}`;
+    return `${nomes.join(' e ')} ${nomes.length > 1 ? 'levaram' : 'levou'} ${formatChips(total)} E · ${detalhe}`;
   }, [estado, versao]);
 
   const [avisoVencedor, setAvisoVencedor] = useState(false);
@@ -238,11 +249,11 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     const resultado = await sacar();
     if (!resultado.ok) return;
     if (resultado.jaEncerrada) {
-      toast('Sua sessão de mesa já estava encerrada. Confira o saldo de essência.', {
+      toast('Sua sessão de mesa já estava encerrada. Confira o saldo em E.', {
         icon: 'ℹ️',
       });
     } else {
-      toast.success(`Você saiu com ${formatChips(resultado.payout)} EA`);
+      toast.success(`Você saiu com ${formatChips(resultado.payout)} E`);
     }
     navigate('/sala-m7');
   }, [sacar, navigate]);
@@ -257,8 +268,8 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     }
     toast.success(
       resultado.jaEncerrada
-        ? 'Sua sessão já estava encerrada. Confira o saldo de essência.'
-        : `Você saiu com ${formatChips(resultado.payout)} EA`,
+        ? 'Sua sessão já estava encerrada. Confira o saldo em E.'
+        : `Você saiu com ${formatChips(resultado.payout)} E`,
     );
     navigate('/sala-m7');
   }, [sacar, navigate]);
@@ -277,7 +288,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
         <Aviso
           icone={<DoorOpen className="h-5 w-5 text-[#FFB700]" />}
           titulo="Entre para sentar"
-          texto="A vitrine é pública, mas o buy-in da mesa usa a essência da sua conta."
+          texto="A vitrine é pública, mas o buy-in da mesa usa o saldo em E da sua conta."
           acoes={
             <Link
               to="/login"
@@ -293,39 +304,6 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
 
   if (fase === 'carregando') {
     return <Preparando />;
-  }
-
-  if (fase === 'sem-saldo') {
-    return (
-      <Casca>
-        <Aviso
-          icone={<ShieldAlert className="h-5 w-5 text-[#FFB700]" />}
-          titulo="Falta essência para sentar"
-          texto={
-            falta > 0
-              ? `Esta mesa pede ${formatChips(room.buyIn)} EA de buy-in. Faltam ${formatChips(falta)} EA no seu saldo${ea !== null ? ` de ${formatChips(ea)} EA` : ''}.`
-              : mensagem ?? 'Saldo de essência insuficiente para este buy-in.'
-          }
-          acoes={
-            <>
-              <button
-                type="button"
-                onClick={tentarDeNovo}
-                className="rounded-[4px] border border-white/15 px-4 py-2 text-[11px] font-black uppercase tracking-wider text-white/70 transition-colors hover:border-white/35 hover:text-white"
-              >
-                Conferir saldo
-              </button>
-              <Link
-                to="/sala-m7"
-                className="rounded-[4px] bg-[#FFB700] px-4 py-2 text-[11px] font-black uppercase tracking-wider text-black"
-              >
-                Ver outra mesa
-              </Link>
-            </>
-          }
-        />
-      </Casca>
-    );
   }
 
   if (fase === 'erro') {
@@ -367,14 +345,15 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
     );
   }
 
-  // Online: a mesa só aparece quando o primeiro `poker_state` chega. Jogador
-  // sem assento confirmado ainda espera; espectador já tem mesa para assistir.
-  if (!estado || (!expectador && !heroi)) {
+  // Online: a mesa só aparece quando o primeiro `poker_state` chega. Sem vaga
+  // o jogador já vê a mesa para escolher a cadeira; espectador/leitor também.
+  if (!estado) {
     return <Preparando />;
   }
 
   const assentoDaVez = estado.actor >= 0 ? estado.seats[estado.actor] : null;
   const segundosTurno = estado.actor >= 0 ? Math.ceil(turnoRestanteMs / 1000) : null;
+  const semVaga = !heroi;
   const fichasHeroi = heroi?.stack ?? 0;
   const lucroDaMao = (heroi?.won ?? 0) - (heroi?.total ?? 0);
   const semFichas = !!heroi && heroi.stack <= 0;
@@ -402,7 +381,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {expectador ? <span className="hidden items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#FFB700] sm:flex">Assistindo</span> : <span className="hidden items-center gap-1.5 text-xs font-bold text-white/70 sm:flex"><EssenceIcon size={14} />{ea === null ? '—' : formatChips(ea)} EA</span>}
+          {expectador ? <span className="hidden items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#FFB700] sm:flex">Assistindo</span> : <span className="hidden items-center gap-1.5 text-xs font-bold text-white/70 sm:flex"><EssenceIcon size={14} />{saldo === null ? '—' : formatChips(saldo)} E</span>}
           <details className="relative">
             <summary
               aria-label="Histórico de mãos"
@@ -453,26 +432,50 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
               abrirLogin();
               return;
             }
-            if (sessaoId) {
-              toast('Você já está sentado. Para trocar de vaga, saia da mesa e entre de novo escolhendo outra.');
+            if (semSaldo) {
+              // Logado sem saldo: a vaga abre o fluxo de depósito.
+              abrirDeposito();
               return;
             }
-            if (modo === 'online') {
-              fonte.sentar?.();
+            if (modo === 'demo') {
+              navigate(`/sala-m7/${room.id}?assento=${indice}`, { replace: true });
               return;
             }
-            navigate(`/sala-m7/${room.id}?assento=${indice}`, { replace: true });
+            // Online: escolhe a cadeira (ou troca, se já sentado). Sem sessão
+            // aberta, o hook compra a entrada antes de pedir a vaga.
+            fonte.sentar?.(indice);
           }}
           heroAusente={modo === 'demo' ? ausenteDaVaga : undefined}
           onHeroSit={modo === 'demo' ? () => setAusenteDaVaga(false) : undefined}
           turnoRestanteMs={estado.actor >= 0 ? turnoRestanteMs : undefined}
           turnoTotalMs={turnoTotalMs}
-          rotuloVaga={expectador ? 'Entre para sentar' : undefined}
+          rotuloVaga={
+            expectador
+              ? 'Entre para sentar'
+              : semSaldo
+                ? 'Sem saldo'
+                : modo === 'online'
+                  ? 'Sentar aqui'
+                  : undefined
+          }
+          assentoDestacado={modo === 'online' && semVaga ? assentoInicial : undefined}
           onHeroLeaveSeat={() => {
             if (modo === 'online') {
-              // Online a vaga não pode ser abandonada sem devolver o caixa:
-              // sair da vaga é sair da mesa (leave + cashout).
-              abrirSaida();
+              // Sair da vaga devolve o caixa e mantém o jogador na mesa, livre
+              // para escolher outra cadeira.
+              if (!fonte.sairDaVaga) {
+                abrirSaida();
+                return;
+              }
+              void fonte.sairDaVaga().then((resultado) => {
+                if (resultado.ok) {
+                  toast.success(
+                    `Você saiu da vaga com ${formatChips(resultado.payout)} E. Escolha outra cadeira.`,
+                  );
+                } else {
+                  toast.error('Não foi possível sair da vaga agora. Tente de novo.');
+                }
+              });
               return;
             }
             // Demo: sai da vaga desistindo da mão em curso, mas segue na sala.
@@ -492,9 +495,9 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                 </p>
               )}
               <AnimatePresence mode="wait" initial={false}>
-                {expectador ? (
+                {expectador || semSaldo ? (
                   <motion.div
-                    key="expectador"
+                    key="leitura"
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 8 }}
@@ -502,20 +505,66 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                     className="rounded-[10px] border border-[#FFB700]/35 bg-[rgba(13,13,13,0.92)] p-3"
                   >
                     <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#FFB700]/80">
-                      Assistindo à mesa
+                      {expectador ? 'Assistindo à mesa' : 'Sem fichas para sentar'}
                     </p>
                     <p className="mt-1 text-[12px] leading-snug text-white/60">
-                      Acompanhe as mãos à vontade. Para ocupar uma vaga e jogar com essência,
-                      entre na sua conta.
+                      {expectador
+                        ? 'Acompanhe as mãos à vontade. Para ocupar uma vaga e jogar com o saldo em E, entre na sua conta.'
+                        : `Sem fichas para sentar${falta > 0 ? ` (faltam ${formatChips(falta)} E)` : ''}. Recarregue o saldo em E para comprar o buy-in desta mesa.`}
                     </p>
                     <button
                       type="button"
-                      onClick={abrirLogin}
+                      onClick={expectador ? abrirLogin : abrirDeposito}
                       className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-[3px] bg-[#FFB700] px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-black transition-colors hover:bg-[#FFC533]"
                     >
-                      <UserPlus className="h-3.5 w-3.5" />
-                      Entre para sentar
+                      {expectador && <UserPlus className="h-3.5 w-3.5" />}
+                      {expectador ? 'Entre para sentar' : 'Depositar E'}
                     </button>
+                    {!expectador && (
+                      <button
+                        type="button"
+                        onClick={tentarDeNovo}
+                        className="mt-1.5 w-full rounded-[3px] border border-white/15 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white/60 transition-colors hover:border-white/35 hover:text-white"
+                      >
+                        Já recarreguei
+                      </button>
+                    )}
+                  </motion.div>
+                ) : semVaga ? (
+                  <motion.div
+                    key="sem-vaga"
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.22 }}
+                    role="status"
+                    className="rounded-[10px] border border-[#FFB700]/35 bg-[rgba(13,13,13,0.92)] p-3"
+                  >
+                    <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#FFB700]/80">
+                      Escolha uma vaga para sentar
+                    </p>
+                    <p className="mt-1 text-[12px] leading-snug text-white/60">
+                      {sessaoId
+                        ? 'Clique numa cadeira livre no feltro. Sua entrada já está paga e a vaga fica reservada quando o servidor confirmar.'
+                        : 'Clique numa cadeira livre no feltro para comprar a entrada e ocupar o lugar.'}
+                    </p>
+                    {sessaoId ? (
+                      <button
+                        type="button"
+                        onClick={() => void devolverCaixa()}
+                        className="mt-3 w-full rounded-[3px] border border-white/15 px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-white/60 transition-colors hover:border-white/35 hover:text-white"
+                      >
+                        Sair da mesa e devolver o buy-in
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/sala-m7')}
+                        className="mt-3 w-full rounded-[3px] border border-white/15 px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-white/60 transition-colors hover:border-white/35 hover:text-white"
+                      >
+                        Voltar para as mesas
+                      </button>
+                    )}
                   </motion.div>
                 ) : maoEncerrada ? (
                   <motion.div
@@ -552,7 +601,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                           }`}
                         >
                           {lucroDaMao > 0 ? '+' : lucroDaMao === 0 ? '' : '-'}
-                          {formatChips(Math.abs(lucroDaMao))} EA
+                          {formatChips(Math.abs(lucroDaMao))} E
                         </span>
                       )}
                     </div>
@@ -561,8 +610,8 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                       {semFichas ? (
                         <>
                           <p className="flex-1 text-[11px] leading-snug text-white/45">
-                            Você ficou sem essência nesta mesa. Saia para devolver o caixa à
-                            carteira.
+                            Você ficou sem fichas nesta mesa. Saia para devolver o saldo em E à
+                            conta.
                           </p>
                           <button
                             type="button"
@@ -606,7 +655,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                             onClick={abrirSaida}
                             className="rounded-[3px] border border-white/15 px-3 py-2 text-[10px] font-black uppercase tracking-wider text-white/60 transition-colors hover:border-white/35 hover:text-white"
                           >
-                            Sair com {formatChips(fichasHeroi)} EA
+                            Sair com {formatChips(fichasHeroi)} E
                           </button>
                         </>
                       )}
@@ -664,12 +713,12 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
               >
                 Sair da mesa
               </h2>
-              {room.buyIn === 0 ? <p className="mt-2 text-[12px] leading-relaxed text-white/55">Encerrar a mesa de treino? As fichas de treino não são devolvidas ao saldo de EA.</p> : <p className="mt-2 text-[12px] leading-relaxed text-white/55">
+              {room.buyIn === 0 ? <p className="mt-2 text-[12px] leading-relaxed text-white/55">Encerrar a mesa de treino? As fichas de treino não são devolvidas ao saldo em E.</p> : <p className="mt-2 text-[12px] leading-relaxed text-white/55">
                 Você devolve{' '}
                 <strong className="font-black text-[#6fe3d0]">
-                  {formatChips(fichasHeroi)} EA
+                  {formatChips(fichasHeroi)} E
                 </strong>{' '}
-                do seu caixa para a essência da conta. Esta sessão de mesa é encerrada.
+                do seu caixa para o saldo em E da conta. Esta sessão de mesa é encerrada.
               </p>}
               {emJogo && !heroi?.folded && (
                 <p className="mt-2 rounded-[3px] border border-[#e0679b]/35 bg-[#e0679b]/10 px-2 py-1.5 text-[10px] font-bold text-[#f0a3c0]">
@@ -694,7 +743,7 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
                   type="button"
                   onClick={() => void confirmarSaque()}
                   disabled={sacando}
-                  aria-label={room.buyIn === 0 ? 'Encerrar mesa de treino' : `Sacar ${formatChips(fichasHeroi)} de essência e sair da mesa`}
+                  aria-label={room.buyIn === 0 ? 'Encerrar mesa de treino' : `Sacar ${formatChips(fichasHeroi)} de saldo em E e sair da mesa`}
                   className="rounded-[3px] bg-[#FFB700] px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-black transition-colors hover:bg-[#FFC533] disabled:opacity-60"
                 >
                   {sacando ? 'Fechando…' : room.buyIn === 0 ? 'Encerrar treino' : 'Sacar e sair'}
@@ -713,24 +762,24 @@ function MesaTela({ room, fonte, modo, password }: { room: PokerRoom; fonte: Fon
 /* ---------------------------------------------------------------- */
 
 /** Demo de layout em DEV (`?demo=1`): motor local, sem buy-in nem socket. */
-function MesaDemo({ room, password, assentoInicial }: { room: PokerRoom; password?: string; assentoInicial: number }) {
+function MesaDemo({ room, password, assentoInicial = 0 }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
   const fonte = usePokerRoom(room, password, assentoInicial);
-  return <MesaTela room={room} fonte={fonte} modo="demo" password={password} />;
+  return <MesaTela room={room} fonte={fonte} modo="demo" password={password} assentoInicial={assentoInicial} />;
 }
 
 /** Partida real: buy-in REST, estado e ações pelo `/ws/poker`, cashout ao sair. */
-function MesaOnline({ room, password }: { room: PokerRoom; password?: string }) {
+function MesaOnline({ room, password, assentoInicial }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
   const online = usePokerOnline(room, room.id, password);
   // `sair` é o nome do hook; a tela fala em "sacar" (leave + cashout).
   const fonte: FonteMesa = { ...online, sacar: online.sair };
-  return <MesaTela room={room} fonte={fonte} modo="online" password={password} />;
+  return <MesaTela room={room} fonte={fonte} modo="online" password={password} assentoInicial={assentoInicial} />;
 }
 
 function Mesa({ room, password, assentoInicial = 0 }: { room: PokerRoom; password?: string; assentoInicial?: number }) {
   if (modoDemoAtivo()) {
     return <MesaDemo room={room} password={password} assentoInicial={assentoInicial} />;
   }
-  return <MesaOnline room={room} password={password} />;
+  return <MesaOnline room={room} password={password} assentoInicial={assentoInicial} />;
 }
 
 /* ---------------------------------------------------------------- */
@@ -739,9 +788,12 @@ export default function PokerTable() {
   const navigate = useNavigate();
   const { roomId } = useParams<{ roomId: string }>();
   const location = useLocation();
-  // Vaga escolhida vem da URL (`?assento=N`); inválida volta para a 0.
+  // `?assento=N` só pré-seleciona/destaca a vaga (não senta). Sem o parâmetro,
+  // nenhuma vaga fica destacada.
+  const params = new URLSearchParams(location.search);
+  const temAssentoNaUrl = params.has('assento');
   const assentoDaUrl = (() => {
-    const bruto = Number(new URLSearchParams(location.search).get('assento') ?? '0');
+    const bruto = Number(params.get('assento') ?? '0');
     return Number.isFinite(bruto) ? Math.min(5, Math.max(0, Math.trunc(bruto))) : 0;
   })();
   // Mesa da casa (demo) resolve sem rede; mesa online vem de `/poker/tables`.
@@ -828,7 +880,7 @@ export default function PokerTable() {
         key={`${mesa.id}-${assentoDaUrl}`}
         room={mesa}
         password={password}
-        assentoInicial={assentoDaUrl}
+        assentoInicial={temAssentoNaUrl ? assentoDaUrl : undefined}
       />
     </main>
   );

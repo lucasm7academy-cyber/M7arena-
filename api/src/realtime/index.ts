@@ -33,7 +33,8 @@ import "dotenv/config";
 import http from "http";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import pg from "pg";
-import { tratarUpgradePoker } from "../modules/poker/ws.js";
+import { garantirMesaOnline, tratarUpgradePoker } from "../modules/poker/ws.js";
+import { snapshot } from "../modules/poker/table.js";
 
 const PORT = parseInt(process.env.WS_PORT || "3001", 10);
 const DATABASE_URL =
@@ -417,12 +418,63 @@ async function handleNotification(payload: string) {
   }
 }
 
-// ── Handshake: Origin (trava 2) + sessão (trava 1) antes do upgrade. Sem
-// sessão válida a conexão vira VISITANTE (espectador anônimo, só recebe). ──
-const httpServer = http.createServer((_req, res) => {
+// ── Endpoint HTTP interno da mesa online (consumido SÓ pelo processo app) ──
+const MESA_INVALIDA = { ok: false, erro: "mesa_invalida", error: "mesa_invalida" };
+const MESA_NAO_ENCONTRADA = {
+  ok: false,
+  erro: "mesa_nao_encontrada",
+  error: "mesa_nao_encontrada",
+};
+
+function responderJson(res: http.ServerResponse, status: number, corpo: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(corpo));
+}
+
+/**
+ * `GET /internal/poker/state?table=<id>`: o estado redigido da mesa que vive na
+ * memória DESTE processo. O app faz proxy para cá em
+ * `GET /api/poker/tables/:id/state`. A sessão vem no cookie repassado; sem
+ * sessão = espectador (mesma redação anônima, nenhuma carta fechada).
+ * A porta do realtime não é publicada — o endpoint não é público.
+ */
+async function responderEstadoMesa(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://realtime");
+  const tableId = (url.searchParams.get("table") ?? "").trim();
+  if (!tableId || tableId.length > 40) {
+    responderJson(res, 400, MESA_INVALIDA);
+    return;
+  }
+  try {
+    const token = lerCookie(req.headers.cookie, "m7_session");
+    const userId = token ? await sessaoValida(token) : null;
+    if (!(await garantirMesaOnline(tableId))) {
+      responderJson(res, 404, MESA_NAO_ENCONTRADA);
+      return;
+    }
+    const state = snapshot(tableId, userId ?? "espectador");
+    if (!state) {
+      responderJson(res, 404, MESA_NAO_ENCONTRADA);
+      return;
+    }
+    responderJson(res, 200, { state });
+  } catch (err: any) {
+    console.error(`[m7arena-realtime] estado da mesa ${tableId} falhou: ${err?.message}`);
+    responderJson(res, 500, { ok: false, erro: "estado_indisponivel", error: "estado_indisponivel" });
+  }
+}
+
+const httpServer = http.createServer((req, res) => {
+  // Só a leitura interna da mesa usa HTTP neste processo; o resto é WebSocket.
+  if (req.method === "GET" && (req.url ?? "").split("?")[0] === "/internal/poker/state") {
+    void responderEstadoMesa(req, res);
+    return;
+  }
   res.writeHead(400).end();
 });
 
+// ── Handshake: Origin (trava 2) + sessão (trava 1) antes do upgrade. Sem
+// sessão válida a conexão vira VISITANTE (espectador anônimo, só recebe). ──
 httpServer.on("upgrade", (req, socket) => {
   (async () => {
     const origin = req.headers.origin;

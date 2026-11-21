@@ -38,7 +38,7 @@ describe("mesas de poker — HTTP real e PGlite isolado", () => {
     ctx = await setupDb();
     for (const id of [OWNER, OTHER]) {
       await ctx.db.insert(users).values({ id, email: `${id}@test.invalid`, displayName: id === OWNER ? "Dono" : "Outro" });
-      await ctx.db.insert(userWallets).values({ userId: id, ea: 100000, mc: 7000 });
+      await ctx.db.insert(userWallets).values({ userId: id, mc: 100000 });
       await ctx.db.insert(userSessions).values({ userId: id, sessionToken: id, expires: new Date(Date.now() + 60000) });
     }
     const runtime = await import("../src/db.js");
@@ -143,12 +143,12 @@ describe("mesas de poker — HTTP real e PGlite isolado", () => {
     assert.equal((await ctx.db.select().from(pokerSessions).where(eq(pokerSessions.userId, OTHER))).length, 0);
     const entered = await request("POST", "/buyin", { roomId: room.id, buyIn: room.buyIn, password: "segredo" }, OTHER);
     assert.equal(entered.status, 200);
-    assert.equal(entered.body.ea, beforeWallet.ea - room.buyIn);
+    assert.equal(entered.body.saldo, beforeWallet.mc - room.buyIn);
     const [ledger] = await ctx.db.select().from(walletTransactions).where(eq(walletTransactions.refId, entered.body.sessionId));
     assert.equal(ledger.kind, "poker_buyin");
     assert.equal(ledger.amount, -room.buyIn);
-    assert.equal(ledger.balanceAfter, entered.body.ea);
-    assert.equal(ledger.currency, "ea");
+    assert.equal(ledger.balanceAfter, entered.body.saldo);
+    assert.equal(ledger.currency, "mc");
     const [session] = await ctx.db.select().from(pokerSessions).where(eq(pokerSessions.id, entered.body.sessionId));
     assert.equal(session.status, "open");
     assert.equal(session.buyIn, room.buyIn);
@@ -156,13 +156,13 @@ describe("mesas de poker — HTTP real e PGlite isolado", () => {
     assert.equal(listed.seated, 1);
   });
 
-  test("treino abre sessão sem débito/ledger e encerra sem converter fichas em EA", async () => {
+  test("treino abre sessão sem débito/ledger e encerra sem converter fichas em saldo", async () => {
     const room = await create({ valendoEssencia: false });
     const [beforeWallet] = await ctx.db.select().from(userWallets).where(eq(userWallets.userId, OWNER));
     const beforeLedger = await ctx.db.select().from(walletTransactions);
     const entered = await request("POST", "/buyin", { roomId: room.id, buyIn: 0 }, OWNER);
     assert.equal(entered.status, 200);
-    assert.equal(entered.body.ea, beforeWallet.ea);
+    assert.equal(entered.body.saldo, beforeWallet.mc);
     const [session] = await ctx.db.select().from(pokerSessions).where(eq(pokerSessions.id, entered.body.sessionId));
     assert.equal(session.buyIn, 0);
     assert.equal(session.status, "open");
@@ -170,7 +170,7 @@ describe("mesas de poker — HTTP real e PGlite isolado", () => {
     const closed = await request("POST", "/cashout", { sessionId: session.id, stack: 5000 }, OWNER);
     assert.equal(closed.status, 200);
     assert.equal(closed.body.payout, 0);
-    assert.equal(closed.body.ea, beforeWallet.ea);
+    assert.equal(closed.body.saldo, beforeWallet.mc);
     assert.deepEqual(await ctx.db.select().from(walletTransactions), beforeLedger);
     assert.deepEqual((await ctx.db.select().from(userWallets).where(eq(userWallets.userId, OWNER)))[0], beforeWallet);
     assert.equal((await request("GET", "/rooms")).body.rooms.find((r: any) => r.id === room.id).seated, 0);

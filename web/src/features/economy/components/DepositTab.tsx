@@ -7,6 +7,7 @@ import { api } from '../../../lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import GoldEssenceIcon from '../../../components/icons/GoldEssenceIcon';
+import EmDesenvolvimento from './EmDesenvolvimento';
 import { CUT_BUTTON, CUT_BUTTON_INNER, CUT_BADGE, CUT_BADGE_INNER } from '../../../components/partidas/ModaisElegibilidade';
 import { cutPolygon } from '../../../components/ui/CutCard';
 
@@ -27,6 +28,9 @@ interface PaymentData {
   brCode: string;
   paymentUrl: string;
 }
+
+/** Depósito cortado enquanto o projeto está em desenvolvimento (ver EmDesenvolvimento). */
+const DEPOSITO_ATIVO = false;
 
 export default function DepositTab({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
@@ -130,6 +134,8 @@ export default function DepositTab({ onClose }: { onClose: () => void }) {
       setLoading(false);
     }
   };
+
+  if (!DEPOSITO_ATIVO) return <EmDesenvolvimento titulo="Depósito" />;
 
   return (
     <>

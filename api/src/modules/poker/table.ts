@@ -277,21 +277,66 @@ function resumo(mesa: Mesa): MesaResumo {
 }
 
 /**
- * Senta o jogador na primeira vaga livre. Exige `poker_sessions` aberta daquele
- * usuário nesta mesa: as fichas sentadas são o buy-in que o serviço já debitou.
+ * Senta o jogador na vaga pedida (`seatPedido`) ou na primeira livre.
+ * Exige `poker_sessions` aberta daquele usuário nesta mesa: as fichas sentadas
+ * são o buy-in que o serviço já debitou.
+ *
+ * Jogador já sentado pode trocar de lugar fora de mão: leva o MESMO stack e
+ * libera a vaga antiga. No meio da mão a troca é recusada (`mao_em_andamento`),
+ * porque sair da mesa no meio já é fold — não pode virar fuga da mão.
  */
 export async function entrarMesa(
   mesaId: string,
   userId: string,
   perfil?: PerfilJogador,
+  seatPedido?: number,
 ): Promise<{ seat: number; stack: number }> {
   const mesa = exigirMesa(mesaId);
+
+  if (seatPedido !== undefined) {
+    if (!Number.isInteger(seatPedido) || seatPedido < 0 || seatPedido >= mesa.lugares) {
+      throw new ErroPoker("assento_invalido");
+    }
+    const alvo = mesa.estado.seats[seatPedido];
+    if (alvo?.userId && alvo.userId !== userId) throw new ErroPoker("assento_ocupado");
+  }
+
   const sentado = indiceDoJogador(mesa, userId);
   if (sentado >= 0) {
     mesa.saindo.delete(userId);
-    return { seat: sentado, stack: mesa.estado.seats[sentado].stack };
+    // Sem `seat` (cliente antigo) ou repetindo a própria vaga: no-op idempotente.
+    if (seatPedido === undefined || seatPedido === sentado) {
+      return { seat: sentado, stack: mesa.estado.seats[sentado].stack };
+    }
+    if (!isHandOver(mesa.estado)) throw new ErroPoker("mao_em_andamento");
+
+    // Troca de cadeira fora de mão: a ficha sentada vai junto, a identidade
+    // (nome/avatar/tint) é preservada e a vaga antiga fica vazia.
+    const anterior = mesa.estado.seats[sentado];
+    const { name, avatar, tint, stack } = anterior;
+    mesa.estado.seats[sentado] = assentoVazio(sentado);
+
+    const novo = mesa.estado.seats[seatPedido];
+    novo.userId = userId;
+    novo.name = name;
+    novo.avatar = avatar;
+    novo.tint = tint;
+    novo.stack = stack;
+    novo.bet = 0;
+    novo.total = 0;
+    novo.cards = [];
+    novo.folded = true;
+    novo.allIn = false;
+    novo.hasActed = false;
+    novo.lastAction = undefined;
+
+    tentarIniciarMao(mesa);
+    reagendar(mesa);
+    publicar(mesa);
+    return { seat: seatPedido, stack };
   }
-  const vaga = mesa.estado.seats.findIndex((seat) => !seat.userId);
+
+  const vaga = seatPedido ?? mesa.estado.seats.findIndex((seat) => !seat.userId);
   if (vaga < 0) throw new ErroPoker("mesa_cheia");
 
   const sessao = await Promise.resolve(buscarSessao(mesaId, userId));

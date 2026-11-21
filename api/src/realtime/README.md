@@ -6,6 +6,15 @@
 interna padrão 3001. O proxy publica `/ws`. Não importe esse entrypoint como
 helper de teste: ele cria servidor, conexões e timers no escopo do módulo.
 
+O processo também atende **uma única rota HTTP interna**, na mesma porta (não
+publicada): `GET /internal/poker/state?table=<id>` devolve `{ state }` com a
+redação da mesa online que vive na memória deste processo (sem sessão =
+espectador, nenhuma carta fechada; 400 `mesa_invalida`; 404
+`mesa_nao_encontrada`). O único consumidor é o processo app, que faz proxy em
+`GET /api/poker/tables/:id/state` via `POKER_REALTIME_URL` (default
+`http://realtime:3001`, serviço do compose). Não é API pública: não acrescente
+outras rotas HTTP a este servidor.
+
 O serviço usa `pg` diretamente: pool para consultas e um `pg.Client` dedicado a
 `LISTEN matches_channel`. A conexão LISTEN precisa chegar ao PostgreSQL, sem o
 PgBouncer em transaction mode. Não importa o router de Partidas nem decide seu
@@ -31,7 +40,8 @@ O produtor HTTP de notificações é `notifyMatchChange` em
 | Servidor → cliente | `error` | Erros de JSON/assinatura e referência de sala. |
 
 O upgrade também roteia `/ws/poker` para [poker/ws](../modules/poker/ws.ts),
-depois do mesmo `Origin`/`m7_session`, exigindo sessão (401 sem ela). Esse socket
+depois do mesmo `Origin`/`m7_session`. Sem sessão o socket entra como espectador
+(a redação nunca entrega carta fechada); sentar e agir exigem sessão. Esse socket
 não pertence a este transporte de salas: o protocolo, a autoridade e a redação
 das cartas estão no [README do poker](../modules/poker/README.md).
 

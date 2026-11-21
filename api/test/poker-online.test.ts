@@ -18,6 +18,7 @@ import {
 } from "../src/modules/poker/table.js";
 import { act, createTable, potTotal, startHand } from "../src/lib/poker/engine.js";
 import { comprarEntrada } from "../src/modules/poker/service.js";
+import { resetarLimites } from "../src/lib/rate-limit.js";
 
 /**
  * Fase 1 da mesa online: o servidor é a autoridade da mão. A unidade usa o
@@ -122,6 +123,71 @@ describe("mesa online — unidade (relógio injetado)", () => {
     assert(fim);
     assert.equal(fim.street, "complete");
     assert.equal(fim.seats[2].vazio, true);
+  });
+
+  test("poker_sit com seat: senta na vaga pedida, recusa ocupada/fora e troca fora da mão", async () => {
+    criarMesa({ id: "tv", sb: 10, bb: 20, seats: 4 });
+    sessoes.set(`tv:${A}`, { id: "sa", buyIn: 2000 });
+    sessoes.set(`tv:${B}`, { id: "sb", buyIn: 2000 });
+
+    // A escolhe a vaga 2 (não a primeira livre).
+    const entradaA = await entrarMesa("tv", A, { nome: "Ana" }, 2);
+    assert.equal(entradaA.seat, 2);
+    const comoA = snapshot("tv", A);
+    assert(comoA);
+    assert.equal(comoA.seats[2].voce, true);
+    assert.equal(comoA.seats[2].name, "Ana");
+    assert.equal(comoA.seats[0].vazio, true, "a primeira vaga continua livre");
+    assert.equal(comoA.street, "complete", "sozinho não abre mão");
+
+    // Vaga de outro jogador e vaga inexistente/inteira são recusadas.
+    await assert.rejects(() => entrarMesa("tv", B, { nome: "Bia" }, 2), /assento_ocupado/);
+    await assert.rejects(() => entrarMesa("tv", B, { nome: "Bia" }, 4), /assento_invalido/);
+    await assert.rejects(() => entrarMesa("tv", B, { nome: "Bia" }, -1), /assento_invalido/);
+    await assert.rejects(() => entrarMesa("tv", B, { nome: "Bia" }, 1.5), /assento_invalido/);
+
+    // B senta na vaga 1: com dois jogadores a mão começa.
+    const entradaB = await entrarMesa("tv", B, { nome: "Bia" }, 1);
+    assert.equal(entradaB.seat, 1);
+    const emMao = snapshot("tv", A);
+    assert(emMao);
+    assert.equal(emMao.street, "preflop", "dois jogadores abrem a mão");
+    assert.equal(emMao.seats[2].voce, true);
+
+    // Trocar de vaga no meio da mão é recusado e não muda nada.
+    await assert.rejects(() => entrarMesa("tv", A, undefined, 0), /mao_em_andamento/);
+    const parada = snapshot("tv", A);
+    assert(parada);
+    assert.equal(parada.seats[2].voce, true, "assento não muda durante a mão");
+    assert.equal(parada.seats[0].vazio, true);
+
+    // Fim da mão: A troca para a vaga 0 levando o mesmo stack; a antiga esvazia.
+    acao("tv", daVez("tv", [A, B]), { type: "fold" });
+    const fim = snapshot("tv", A);
+    assert(fim);
+    assert.equal(fim.street, "complete");
+    const stackAntes = fim.seats[2].stack;
+
+    const movido = await entrarMesa("tv", A, undefined, 0);
+    assert.equal(movido.seat, 0);
+    assert.equal(movido.stack, stackAntes, "o stack vai junto na troca");
+    const depois = snapshot("tv", A);
+    assert(depois);
+    assert.equal(depois.seats[0].voce, true);
+    assert.equal(depois.seats[0].stack, stackAntes);
+    assert.equal(depois.seats[0].name, "Ana", "identidade preservada na troca");
+    assert.equal(depois.seats[2].vazio, true, "vaga antiga liberada");
+    assert.equal(depois.handNo, fim.handNo, "troca não inicia mão nova");
+  });
+
+  test("poker_sit sem seat continua sentando na primeira vaga livre", async () => {
+    await deputar("ts", [[A, 2000], [B, 2000]]);
+    const comoA = snapshot("ts", A);
+    assert(comoA);
+    assert.equal(comoA.seats[0].voce, true, "cliente antigo segue na vaga 0");
+    const comoB = snapshot("ts", B);
+    assert(comoB);
+    assert.equal(comoB.seats[1].voce, true, "próxima vaga livre");
   });
 
   test("ação fora da vez é recusada; ação válida muda o turno e renova turnEndsAt", async () => {
@@ -317,6 +383,34 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
     return { status: res.status, body: (await res.json()) as any };
   }
 
+  /** Fetch real: o stub só intercepta o endpoint interno do realtime. */
+  const fetchOriginal = globalThis.fetch;
+
+  function respostaJson(corpo: unknown, status = 200): Response {
+    return new Response(JSON.stringify(corpo), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  /**
+   * Substitui o fetch global apenas para `/internal/poker/state`; as chamadas
+   * do próprio teste (HTTP local) seguem no fetch real. Restaurar no finally.
+   */
+  function stubEstadoRealtime(
+    responder: () => Response | Promise<Response>,
+    consultadas?: string[],
+  ): void {
+    globalThis.fetch = (async (entrada: any, init?: any) => {
+      const url = String(entrada);
+      if (url.includes("/internal/poker/state")) {
+        consultadas?.push(url);
+        return responder();
+      }
+      return fetchOriginal(entrada, init);
+    }) as typeof fetch;
+  }
+
   before(async () => {
     ctx = await setupDb();
     for (const id of [A, B]) {
@@ -325,7 +419,7 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
         email: `${id}@test.invalid`,
         displayName: id === A ? "Ana" : "Bia",
       });
-      await ctx.db.insert(userWallets).values({ userId: id, ea: 5000, mc: 1000 });
+      await ctx.db.insert(userWallets).values({ userId: id, mc: 5000 });
       await ctx.db.insert(userSessions).values({
         userId: id,
         sessionToken: id,
@@ -363,6 +457,8 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
       },
     });
 
+    // A URL do realtime é lida no carregamento do router; fixa antes do import.
+    process.env.POKER_REALTIME_URL = "http://realtime.internal:3001";
     const { pokerRouter } = await import("../src/modules/poker/routes.js");
     const app = express();
     app.use(express.json());
@@ -455,5 +551,127 @@ describe("mesas online — HTTP (/tables) e sessão no banco", () => {
     assert.equal(estado.seats[0].stack, 2000);
     assert.equal("deck" in (estado as any), false);
     assert.equal(estado.street, "complete", "um jogador só não abre mão");
+  });
+
+  test("GET /tables/:id/state faz proxy do realtime e redige como o WS", async () => {
+    const criada = await request("POST", "/tables", { sb: 10, bb: 20, seats: 6 }, A);
+    assert.equal(criada.status, 200);
+    const tableId = criada.body.tableId;
+
+    // Dois jogadores com sessão aberta: a mão começa e as cartas fechadas existem.
+    for (const [userId, nome] of [[A, "Ana"], [B, "Bia"]] as const) {
+      await comprarEntrada(ctx.db, userId, { roomId: tableId, buyIn: 2000 });
+      await entrarMesa(tableId, userId, { nome });
+    }
+    const mao = snapshot(tableId, A);
+    assert(mao);
+    assert.equal(mao.handNo, 1, "a mesa abriu a mão");
+    assert.equal(mao.seats.filter((seat) => seat.temCartas).length, 2);
+
+    const consultadas: string[] = [];
+    try {
+      // O processo realtime devolve o snapshot redigido; a rota só repassa.
+      stubEstadoRealtime(() => {
+        return respostaJson({ state: snapshot(tableId, A) });
+      }, consultadas);
+
+      // O payload REST é o MESMO snapshot redigido do `/ws/poker`
+      // (JSON: chaves `undefined` somem no transporte).
+      const comoA = await request("GET", `/tables/${tableId}/state`, undefined, A);
+      assert.equal(comoA.status, 200);
+      assert.deepEqual(comoA.body.state, JSON.parse(JSON.stringify(snapshot(tableId, A))));
+      assert.equal(comoA.body.state.tableId, tableId);
+      assert(consultadas.some((url) => url.includes(`/internal/poker/state?table=${tableId}`)));
+
+      // Carta fechada do outro assento não sai para quem não é o dono.
+      const assentoB = comoA.body.state.seats.find((seat: any) => seat.name === "Bia");
+      assert(assentoB);
+      assert.deepEqual(assentoB.cards, []);
+      assert.equal(assentoB.temCartas, true);
+      assert.equal(JSON.stringify(comoA.body.state).includes('"deck"'), false);
+
+      // Sem sessão = espectador: mesma redação anônima do WS, ninguém é `voce`.
+      stubEstadoRealtime(() => respostaJson({ state: snapshot(tableId, "espectador") }));
+      const espectador = await request("GET", `/tables/${tableId}/state`);
+      assert.equal(espectador.status, 200);
+      assert.deepEqual(
+        espectador.body.state,
+        JSON.parse(JSON.stringify(snapshot(tableId, "espectador"))),
+      );
+      assert.equal(espectador.body.state.seats.some((seat: any) => seat.voce), false);
+      assert(espectador.body.state.seats.every((seat: any) => seat.cards.length === 0));
+
+      // 404 do realtime (mesa não existe/fechou) é repassado como 404.
+      stubEstadoRealtime(() => respostaJson({ ok: false, erro: "mesa_nao_encontrada" }, 404));
+      const inexistente = await request(
+        "GET",
+        "/tables/00000000-0000-4000-8000-000000000000/state",
+      );
+      assert.equal(inexistente.status, 404);
+      assert.equal(inexistente.body.erro, "mesa_nao_encontrada");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  });
+
+  test("GET /tables/:id/state cai no snapshot local se o realtime não responde", async () => {
+    const localId = "t-local-fallback";
+    criarMesa({ id: localId, sb: 10, bb: 20, seats: 3 });
+
+    try {
+      // Rede/timeout: o proxy não recebe resposta e usa o registro do app.
+      stubEstadoRealtime(() => {
+        throw new TypeError("fetch failed");
+      });
+      const resposta = await request("GET", `/tables/${localId}/state`);
+      assert.equal(resposta.status, 200);
+      assert.equal(resposta.body.state.tableId, localId);
+
+      // Sem mesa local e sem realtime: 503 estado_indisponivel (não 404).
+      const semMesa = await request("GET", "/tables/t-sem-mesa/state");
+      assert.equal(semMesa.status, 503);
+      assert.equal(semMesa.body.erro, "estado_indisponivel");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  });
+
+  test("GET /tables/:id/state em produção não serve a mesa local vazia (503)", async () => {
+    const anterior = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      stubEstadoRealtime(() => {
+        throw new TypeError("fetch failed");
+      });
+      const resposta = await request("GET", "/tables/t-local-fallback/state");
+      assert.equal(resposta.status, 503);
+      assert.equal(resposta.body.erro, "estado_indisponivel");
+    } finally {
+      if (anterior === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = anterior;
+      globalThis.fetch = fetchOriginal;
+    }
+  });
+
+  test("GET /tables/:id/state responde 429 acima de 30 leituras por minuto", async () => {
+    resetarLimites();
+    try {
+      stubEstadoRealtime(() =>
+        respostaJson({ state: { tableId: "t-local-fallback", seats: [], handNo: 1 } }),
+      );
+
+      let ultima = 0;
+      let corpo: any = null;
+      for (let i = 0; i < 31; i += 1) {
+        const resposta = await request("GET", "/tables/t-local-fallback/state");
+        ultima = resposta.status;
+        corpo = resposta.body;
+      }
+      assert.equal(ultima, 429);
+      assert.equal(corpo.erro, "rate_limited");
+    } finally {
+      globalThis.fetch = fetchOriginal;
+      resetarLimites();
+    }
   });
 });

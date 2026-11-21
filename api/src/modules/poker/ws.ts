@@ -121,7 +121,7 @@ async function tratarMensagem(ws: WebSocket, raw: RawData): Promise<void> {
     if (msg?.t === "poker_subscribe") await assinar(ws, userId, msg);
     else if (msg?.t === "poker_sit" || msg?.t === "poker_action" || msg?.t === "poker_leave") {
       if (!userId) erro(ws, "nao_autenticado");
-      else if (msg.t === "poker_sit") await sentar(ws, userId);
+      else if (msg.t === "poker_sit") await sentar(ws, userId, msg);
       else if (msg.t === "poker_action") agir(ws, userId, msg);
       else sair(ws, userId);
     } else erro(ws, "mensagem_invalida");
@@ -146,8 +146,12 @@ function desinscrever(ws: WebSocket): void {
   if (set.size === 0) assinantes.delete(mesaId);
 }
 
-/** Mesa em memória a partir da sala aberta em `poker_rooms` (idempotente). */
-async function garantirMesa(tableId: string): Promise<boolean> {
+/**
+ * Materializa a mesa em memória a partir da sala aberta em `poker_rooms`
+ * (idempotente). Usada pelo `poker_subscribe` e pelo endpoint HTTP interno do
+ * realtime — a mesa só existe neste processo.
+ */
+export async function garantirMesaOnline(tableId: string): Promise<boolean> {
   const [sala] = await db
     .select({ id: pokerRooms.id, sb: pokerRooms.sb, bb: pokerRooms.bb, seats: pokerRooms.seats })
     .from(pokerRooms)
@@ -164,7 +168,7 @@ async function assinar(ws: WebSocket, userId: string | null, msg: any): Promise<
     erro(ws, "mesa_invalida");
     return;
   }
-  if (!(await garantirMesa(tableId))) {
+  if (!(await garantirMesaOnline(tableId))) {
     erro(ws, "mesa_nao_encontrada");
     return;
   }
@@ -180,18 +184,28 @@ async function assinar(ws: WebSocket, userId: string | null, msg: any): Promise<
   enviarEstado(ws, tableId, userId);
 }
 
-async function sentar(ws: WebSocket, userId: string): Promise<void> {
+async function sentar(ws: WebSocket, userId: string, msg?: any): Promise<void> {
   const tableId = socketMesa.get(ws);
   if (!tableId) {
     erro(ws, "nao_inscrito");
     return;
+  }
+  // `seat` é opcional: ausente mantém o cliente antigo (primeira vaga livre).
+  // Tipo é validado aqui; o intervalo/lugar ocupado é decidido em `entrarMesa`.
+  let seat: number | undefined;
+  if (msg?.seat !== undefined) {
+    if (typeof msg.seat !== "number" || !Number.isInteger(msg.seat)) {
+      erro(ws, "assento_invalido");
+      return;
+    }
+    seat = msg.seat;
   }
   const [perfil] = await db
     .select({ nome: users.displayName, avatar: users.avatarUrl })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
-  await entrarMesa(tableId, userId, { nome: perfil?.nome, avatar: perfil?.avatar ?? undefined });
+  await entrarMesa(tableId, userId, { nome: perfil?.nome, avatar: perfil?.avatar ?? undefined }, seat);
 }
 
 function agir(ws: WebSocket, userId: string, msg: any): void {

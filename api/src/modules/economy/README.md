@@ -8,14 +8,14 @@ e Salas; não pertence exclusivamente a uma dessas páginas.
 
 | Arquivo / prefixo | Método e caminho relativo | Contrato |
 |---|---|---|
-| [wallet-routes.ts](wallet-routes.ts), `/api/wallet` | `GET /balance` | Próprio saldo mc/mcReservado, `ea` (essência da Sala M7) e salas ativas que retêm reserva. |
+| [wallet-routes.ts](wallet-routes.ts), `/api/wallet` | `GET /balance` | Próprio saldo `mc` (a Essência, moeda única) e salas ativas que retêm reserva. |
 | Carteira | `GET /admin/balances` | Admin/proprietario; userIds opcional, até 500 ids. |
 | Carteira | `POST /admin/adjust-mc` | Somente proprietario; userId/deltaMC/motivo, recusa saldo final negativo e lança ledger. |
 | [payments-routes.ts](payments-routes.ts), `/api/payments` | `GET /packages` | Catálogo público de pacotes ativos. |
-| Pagamentos | `POST /mc/order` | Autenticado; packageId. Preço e crédito vêm do pacote no servidor; retorna paymentId/orderId/QR. |
-| Pagamentos | `POST /webhook` | Callback Mercado Pago; assinatura, consulta ao gateway e processamento idempotente no serviço. |
+| Pagamentos | `POST /mc/order` | **Desativado** (`503 funcionalidade_em_desenvolvimento`) enquanto `PAYMENTS_ENABLED` não for `true`; com o interruptor ligado, autenticado, packageId, preço/crédito do pacote no servidor. |
+| Pagamentos | `POST /webhook` | Callback Mercado Pago; assinatura, consulta ao gateway e processamento idempotente no serviço (não é cortado pelo interruptor). |
 | Pagamentos | `GET /:orderId/status` | Próprio pagamento; parâmetro é o paymentId interno retornado na criação. |
-| [withdrawals-routes.ts](withdrawals-routes.ts), `/api/withdrawals` | `POST /` | Autenticado; mcAmount, snapshot Pix, débito/reserva do saque em transação. |
+| [withdrawals-routes.ts](withdrawals-routes.ts), `/api/withdrawals` | `POST /` | **Desativado** (`503 funcionalidade_em_desenvolvimento`) enquanto `WITHDRAWALS_ENABLED` não for `true`; ligado, autenticado, mcAmount, snapshot Pix, débito/reserva do saque em transação. |
 | Saques | `GET /mine` | Próprios pedidos, até 50 recentes. |
 | Saques | `GET /admin` | Autorização pelo helper getAdminUser; fila/histórico, até 100, incluindo Pix completo. |
 | Saques | `POST /:id/decide` | Administração; action paid/rejected e decisionId UUID; decisão transacional. |
@@ -38,18 +38,24 @@ e Salas; não pertence exclusivamente a uma dessas páginas.
 - Autenticação continua nos helpers existentes: wallet tem helper local,
   payments usa match-flow, saques usa match-flow/content. Schemas permanecem em
   `db/schema/identidade.ts` e `economia.ts`. Pix privado é mantido por Perfis.
-- Essência (EA) é moeda de jogo separada: fica em `user_wallets.ea`, não é
-  sacável, não entra em `mc_reservado` e não participa de Pix. O buy-in/cashout
-  da Sala M7 debita/credita EA com os kinds `poker_buyin`/`poker_cashout`
-  (`currency 'ea'`) e o grant inicial usa `kind 'poker_grant'`, documentado em
-  [Sala M7](../poker/README.md). Nenhum desses caminhos altera MC.
+- Moeda única: `user_wallets.mc` é a Essência (E) — o único saldo do site e a
+  moeda da Sala M7. Não existe mais `ea` (a coluna foi fundida em `mc` na
+  migration 0003). O buy-in/cashout do poker debita/credita `mc` com os kinds
+  `poker_buyin`/`poker_cashout`; o grant inicial usa `kind 'poker_grant'`.
+- Depósito e saque estão **cortados** enquanto o projeto está em
+  desenvolvimento (as abas do checkout mostram o aviso de
+  `web/src/features/economy/components/EmDesenvolvimento.tsx`). O bloqueio útil é
+  no servidor: `POST /api/payments/mc/order` exige `PAYMENTS_ENABLED=true` e
+  `POST /api/withdrawals` exige `WITHDRAWALS_ENABLED=true`; o webhook continua
+  ativo para não perder confirmação de cobrança antiga. Ninguém pagou por saldo
+  até aqui, por isso o saque pode ficar fechado sem passivo.
 
 ## Consumidores e verificação proporcional
 
 [Interface de economia](../../../../web/src/features/economy/README.md), SDK
 `wallet`, `payments` e `withdrawals`, PerfilContext e painel administrativo.
-Os termos visuais E/Essência Azul e nomes mc no contrato coexistem; não renomear
-campos numa mudança de pastas. Respostas `error`/`erro` variam entre endpoints.
+O termo visual E/Essência Azul é a moeda única; o nome `mc` permanece no
+contrato/banco. Respostas `error`/`erro` variam entre endpoints.
 
 Documentação pede conferência de fontes/links; imports pedem build. Alterações
 funcionais selecionam `api/test/payments.test.ts`, `webhook.test.ts`,

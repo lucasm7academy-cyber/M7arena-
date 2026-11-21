@@ -53,6 +53,9 @@ services:
       DATABASE_URL: "postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/m7arena?prepare=false"
       AUTH_SECRET: ${AUTH_SECRET:-dev-secret-key-m7arena-local-environment-32bytes}
       APP_URL: ${APP_URL:-http://localhost:3000}
+      # Endpoint HTTP interno do realtime (estado da mesa online). Nome do
+      # serviço no compose; a porta 3001 não é publicada.
+      POKER_REALTIME_URL: "http://realtime:3001"
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}

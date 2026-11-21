@@ -10,7 +10,11 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { usePerfil } from '../../../contexts/PerfilContext';
 import toast from 'react-hot-toast';
 import GoldEssenceIcon from '../../../components/icons/GoldEssenceIcon';
+import EmDesenvolvimento from './EmDesenvolvimento';
 import { CutCard, CUT_BUTTON, CUT_BUTTON_INNER, CUT_BADGE, CUT_BADGE_INNER } from '../../../components/partidas/ModaisElegibilidade';
+
+/** Saque cortado enquanto o projeto está em desenvolvimento (ver EmDesenvolvimento). */
+const SAQUE_ATIVO = false;
 
 const MC_POR_REAL = 100;
 const VALOR_MINIMO_MC = 2000;
@@ -91,6 +95,8 @@ export default function SaqueTab() {
       setSolicitando(false);
     }
   };
+
+  if (!SAQUE_ATIVO) return <EmDesenvolvimento titulo="Saque" />;
 
   if (!user) {
     return (

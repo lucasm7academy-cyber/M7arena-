@@ -9,6 +9,11 @@ import { solicitarSaque, decidirSaque } from "../../lib/withdrawals.js";
 
 export const withdrawalsRouter = Router();
 
+/** Interruptor operacional: saque ligado só com `WITHDRAWALS_ENABLED=true`. */
+function saquesAtivos(): boolean {
+  return process.env.WITHDRAWALS_ENABLED === "true";
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Shape público de um pedido; admin recebe também dados do usuário. */
@@ -29,6 +34,15 @@ function shape(p: any, usuario: any = null) {
 
 // POST /api/withdrawals — { mcAmount }. Autenticado. O servidor converte.
 withdrawalsRouter.post("/", async (req, res) => {
+  // Saque cortado enquanto o projeto está em desenvolvimento: ninguém pagou por
+  // saldo até aqui, então não há saque a honrar. Reativar =
+  // WITHDRAWALS_ENABLED=true no ambiente.
+  if (!saquesAtivos()) {
+    return res.status(503).json({
+      error: "funcionalidade_em_desenvolvimento",
+      mensagem: "Projeto em desenvolvimento — logo traremos essa funcionalidade.",
+    });
+  }
   try {
     const user = await getAuthUser(req);
     if (!user) return res.status(401).json({ error: "nao_autenticado" });
