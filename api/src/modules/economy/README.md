@@ -42,13 +42,13 @@ e Salas; não pertence exclusivamente a uma dessas páginas.
   moeda da Sala M7. Não existe mais `ea` (a coluna foi fundida em `mc` na
   migration 0003). O buy-in/cashout do poker debita/credita `mc` com os kinds
   `poker_buyin`/`poker_cashout`; o grant inicial usa `kind 'poker_grant'`.
-- Depósito e saque estão **cortados** enquanto o projeto está em
-  desenvolvimento (as abas do checkout mostram o aviso de
-  `web/src/features/economy/components/EmDesenvolvimento.tsx`). O bloqueio útil é
-  no servidor: `POST /api/payments/mc/order` exige `PAYMENTS_ENABLED=true` e
-  `POST /api/withdrawals` exige `WITHDRAWALS_ENABLED=true`; o webhook continua
-  ativo para não perder confirmação de cobrança antiga. Ninguém pagou por saldo
-  até aqui, por isso o saque pode ficar fechado sem passivo.
+- Depósito e saque estão **temporariamente bloqueados por decisão do
+  proprietário** enquanto o projeto está em desenvolvimento (as abas do checkout
+  mostram o aviso de `web/src/features/economy/components/EmDesenvolvimento.tsx`).
+  O bloqueio útil é no servidor: `POST /api/payments/mc/order` exige
+  `PAYMENTS_ENABLED=true` e `POST /api/withdrawals` exige
+  `WITHDRAWALS_ENABLED=true`; o webhook continua ativo para não perder
+  confirmação de cobrança antiga.
 
 ## Consumidores e verificação proporcional
 

@@ -67,6 +67,25 @@ envio de assinatura, sem aguardar o ACK `subscribed`. Esses callbacks não prova
 que o servidor já aceitou a sala. Preservar ou mudar essa semântica exige conferir
 os dois consumidores, sem confundir estado de transporte com autorização.
 
+## Relógio da mesa online
+
+O processo também é dono das mesas online em memória. Além do `setTimeout` por
+mesa em [poker/table.ts](../modules/poker/table.ts), o [index.ts](index.ts)
+mantém `vigiaMesas`, um `setInterval` de 1 s que chama `processarTimers()` para
+todas as mesas. A função trabalha por estado: se há mão ativa com `actor` e
+`turnEndsAt` nulo (timer perdido), rearma o turno com `definirTurno`/`reagendar`
+antes de tudo (`table.ts`); depois aplica check de graça ou fold nos prazos
+vencidos, abre a mão seguinte após a pausa e publica `poker_state` pelos
+assinantes. Repetir a chamada não duplica ação.
+
+`vigiaMesas` roda enquanto o processo vive e usa `unref`, que apenas permite
+sair sem ele segurar o event loop. O `shutdown()` atual não limpa esse
+`setInterval` explicitamente: termina os clientes do `wss` comum, encerra
+`authPool`/listener e chama `process.exit`. Não há promessa de cleanup explícito
+dos sockets do poker; o estado das mesas existe só em memória e se perde quando
+o processo termina. A existência do vigia não comprova a causa de travamentos
+anteriores; não há suíte automatizada dedicada de rede/WebSocket.
+
 ## Verificação e limites
 
 Há scripts manuais em [api/scripts](../../scripts/): `test-realtime.mjs` e

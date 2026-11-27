@@ -1,9 +1,10 @@
 # M7Arena
 
 React/Vite no frontend, Express na API, PostgreSQL/Drizzle nos dados e um processo
-WebSocket separado. O mapa do produto está em [12 áreas](docs/modules/INDEX.md):
-Início, Conta/Perfil, Jogadores, Times, Campeonatos, Salas, Desafios, Transmissões,
-Administração, Carteira/Pix, Notificações e Conteúdo/Institucional.
+WebSocket separado. O mapa do produto está em [13 áreas](docs/modules/INDEX.md):
+Início, Conta/Perfil, Jogadores, Times, Campeonatos, Salas, Desafios, Treino de
+mira, Transmissões, Administração, Carteira/Pix, Notificações e
+Conteúdo/Institucional.
 
 ## Organização atual
 
@@ -16,7 +17,8 @@ web/src/
     players/ teams/          Jogadores e Times
     campeonatos/             torneios e sua administração
     salas/ sala-campeonato/  salas comuns e salas de times/séries
-    apostas/ streams/        Desafios e Transmissões
+    apostas/ aim/            Desafios e treino de mira
+    streams/                 Transmissões
     admin/                   painel administrativo
     economy/ notifications/ carteira/Pix e sino
     institutional/           Quem Somos, Políticas e Tutorial
@@ -27,7 +29,7 @@ api/src/
   index.ts                   middlewares, mounts e inicialização de jobs
   modules/                   fronteiras HTTP e serviços próprios consolidados
     identity/ profiles/ players/ teams/ tournaments/ matches/
-    bets/ streams/ admin/ economy/ notifications/ content/
+    bets/ streams/ admin/ economy/ notifications/ content/ aim/ poker/
   lib/                       serviços compartilhados, séries, Draft e economia
   routes/                    integrações Riot/upload/OG; tierlists não montado
   realtime/                  processo WebSocket separado
@@ -159,6 +161,12 @@ o Nginx com `docker exec m7arena_nginx nginx -s reload` para renovar o upstream.
 Valide `/api/health`, os chunks do frontend e a rota principal. A configuração de
 backup de produção inclui cópia externa e restore verificado; isso não é uma
 rotina de checkpoint por execução de desenvolvimento.
+
+Publicar na VPS não sincroniza `origin` nem o GitHub: revise a `main` local, o
+`origin/main` e a `main` do checkout em `/root/m7arena`. O checkout e a
+imagem/container em execução podem estar em revisões diferentes; confirme os
+SHAs antes de validar o deploy. A autorização e as validações acima continuam
+obrigatórias.
 
 Este README documenta o procedimento; sua leitura não autoriza deploy, escrita
 no banco ou execução de scripts operacionais.

@@ -8,7 +8,7 @@ arquivos paralelos. Código atual confirma o comportamento descrito.
 
 1. [AGENTS.md](../AGENTS.md): como localizar, implementar modularmente, verificar
    e manter README/índice/grafo sincronizados.
-2. [Mapa das 12 áreas do produto](modules/INDEX.md): páginas ativas, donos HTTP,
+2. [Mapa das 13 áreas do produto](modules/INDEX.md): páginas ativas, donos HTTP,
    relações entre funcionalidades e código sem entrada ativa.
 3. README da funcionalidade: contexto, estrutura, regras/contratos, consumidores,
    dependências e limites. Leia antes de alterar aquela área.
@@ -41,6 +41,12 @@ O índice de funcionalidades foi organizado por rotas/consumidores atuais, sem
 transformar cada arquivo/símbolo em uma funcionalidade. O visualizador técnico
 ainda trabalha com diretórios, arquivos e símbolos; sua simplificação visual
 continua sendo etapa separada deste mapa.
+
+São três recortes diferentes: a [árvore](ARVORE.txt) lista caminhos de arquivos;
+o [Graph RAG](../tools/graph-rag/README.md) indexa arquivos/símbolos de forma
+estática; os fluxos de execução (processos, WebSocket, timers, chamadas entre
+serviços) não são deduzidos por nenhum dos dois — para isso, leia o README do
+domínio e o código atual.
 
 O indexador cobre o código de `web/src`, `api/src`, `api/test` e `db/schema` e a
 documentação Markdown do projeto (`AGENTS.md`, `INDEX.md` e `README.md`) em

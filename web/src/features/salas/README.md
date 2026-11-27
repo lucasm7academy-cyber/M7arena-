@@ -10,11 +10,11 @@ Não é a consolidação completa de Salas.
 
 ## Sala M7 — poker e entradas extras
 
-[ExtraGamesSection](components/ExtraGamesSection.tsx) apresenta Sala M7 e
-Treino de Mira diretamente abaixo das partidas finalizadas em `/jogar`.
-A Sala M7 é um card retangular de largura total com link para `/sala-m7`.
-O treino fica sempre aberto, sem acordeão, seta ou seletor. O componente não interfere
-em polling, cache, refs, observer ou query `view=finalizadas`.
+[ExtraGamesSection](components/ExtraGamesSection.tsx) apresenta o Treino de Mira
+diretamente abaixo das partidas finalizadas em `/jogar`; o card da Sala M7 está
+fora desta seção até a mesa ser liberada. O treino fica sempre aberto, sem
+acordeão, seta ou seletor. O componente não interfere em polling, cache, refs,
+observer ou query `view=finalizadas`.
 
 O bloco “Treino de Mira” mostra o
 [AimStart](../aim/components/AimStart.tsx) completo: título, descrição e CTA
@@ -25,7 +25,8 @@ O link `/jogar?treino=1#aim-ranking` foca/rola até o ranking já visível,
 com rolagem imediata em redução de movimento, sem interferir em `view=finalizadas`. O CTA vai para
 `/treino-mira?iniciar=1`; a página de treino inicia a partida e consome o
 parâmetro. Acesso direto sem query mostra a arena parada com AimStart. A sala
-permite visitante (sem envio de nota) e bloqueia telas menores que 768px;
+permite visitante (sem envio de nota) e bloqueia ponteiro sem mouse
+(`pointer: coarse`/`none`, toque); sem `matchMedia` (SSR/jsdom) não bloqueia;
 apresentação e ranking em Jogar continuam públicos. Envio autenticado só grava
 quando passa pela regra de melhora/corte top 20. Regras e detalhes
 do treino pertencem ao [README de Mira](../aim/README.md).
@@ -34,43 +35,52 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   `api.poker.tables()` (`GET /poker/tables`), com nome, blinds SB/BB, ocupação
   real (`ocupados`/`seats`) e status; falha na API vira aviso discreto com
   “Atualizar” e lista vazia mostra “Nenhuma mesa aberta — crie a primeira”.
-  Cada card navega para `/sala-m7/<id>`. “Criar mesa” abre um modal com blinds
-  5/10, 10/20, 25/50 ou 50/100 e 2–6 lugares, chama `api.poker.createTable` e
-  entra na mesa criada; sem sessão o botão leva a `/login` e um 401
-  `nao_autenticado` do servidor também manda ao login. Não existem níveis,
-  tiers ou tags de mesa. A mesa da casa `m7` não é listada: continua acessível
-  por URL direta para a demo de layout.
-- [RoomCard](poker/components/RoomCard.tsx) adapta as leituras HTTP
-  (`ApiPokerRoom` e `ApiPokerTable`, via `toLobbyRoom`/`toOnlineLobbyRoom`) para
-  o modelo de apresentação do motor. Cards seguem bordas/recortes da vitrine:
-  verde para E, azul para treino e roxo para privada, sem classificação
-  por valor; mesa online mostra o status “Aberta” no selo.
-- [PokerRoomModal](poker/components/PokerRoomModal.tsx) cria mesa pelo SDK HTTP
-  genérico (`api.post('/poker/rooms', body)`): nome, blinds 5/10, 10/20, 25/50 ou
-  50/100, 2–6 lugares, pública/privada com senha e `valendoEssencia`. O cliente
-  apenas informa o toggle; o servidor calcula entrada de 100 BB ou zero. Inputs
-  usam o mesmo vidro/borda da vitrine. O modal controla foco, Escape e retorno
-  de foco; falha de criação mantém os campos e exibe aviso.
-- Mesa privada usa `ModalSenhaSala` compartilhado. A senha segue no estado da
-  navegação para `usePokerOnline(room, tableId, senha)` e `api.poker.buyIn`; não
-  entra em query string nem armazenamento local. O servidor valida a senha.
-- [PokerTable](poker/pages/PokerTable.tsx) resolve `:roomId` primeiro em
-  `POKER_ROOMS` (mesa da casa, demo) e, se não houver, em `api.poker.tables()`;
-  id desconhecido ou mesa que deixou de estar aberta cai em “Mesa não
-  encontrada”. A tela desenha o estado publicado pelo servidor. Em partida real,
-  [usePokerOnline](poker/hooks/usePokerOnline.ts) chama
+  Cada card navega para `/sala-m7/<id>`. O botão “Criar mesa” só aparece para
+  admin/proprietário: o modal oferece blinds 5/10, 10/20, 25/50 ou 50/100 e
+  2–6 lugares, chama `api.poker.createTable` (o servidor também restringe a
+  criação a admin/proprietário e calcula entrada de 100 BB) e entra na mesa
+  criada; se a sessão expirar no POST, o 401 `nao_autenticado` leva ao login.
+  Não existem níveis, tiers ou tags de mesa. A mesa da casa `m7` não é listada
+  por `GET /poker/tables`: por URL direta ela serve à demo de layout
+  (`?demo=1`, só DEV), não a uma mesa online publicada.
+- [RoomCard](poker/components/RoomCard.tsx) adapta `GET /poker/tables` com
+  `toOnlineLobbyRoom` (nome, blinds, ocupados, status) para o modelo de
+  apresentação; a mesa online usa a paleta verde, o selo “Aberta” e navega para
+  a mesa. `toLobbyRoom` (contrato antigo de `ApiPokerRoom`: verde para E, azul
+  para treino e roxo para privada) continua exportado, sem consumidor ativo no
+  lobby.
+- [PokerRoomModal](poker/components/PokerRoomModal.tsx) é a criação de sala pelo
+  endpoint antigo `/poker/rooms` (`api.post('/poker/rooms', body)`): nome,
+  blinds 5/10, 10/20, 25/50 ou 50/100, 2–6 lugares, pública/privada com senha e
+  `valendoEssencia`, com o servidor calculando entrada de 100 BB ou zero. O
+  componente controla foco, Escape e retorno de foco; falha de criação mantém
+  os campos e exibe aviso. Permanece no código sem entrada ativa — o lobby
+  atual cria mesa online por `api.poker.createTable`.
+- A guarda de mesa privada continua em [PokerTable](poker/pages/PokerTable.tsx):
+  sem senha, renderiza `ModalSenhaSala` e leva a senha no estado da navegação
+  para `usePokerOnline(room, tableId, senha)` e `api.poker.buyIn`; não entra em
+  query string nem armazenamento local, e o servidor valida no buy-in. Hoje não
+  há listagem que traga mesa privada — `GET /poker/tables` só devolve públicas —
+  e o modal de criação por `/poker/rooms` não tem consumidor ativo, então esse
+  caminho não é alcançável pelo lobby atual.
+- [PokerTable](poker/pages/PokerTable.tsx) resolve `:roomId` em `POKER_ROOMS`
+  (só a mesa da casa `m7`, usada pela demo) e, se não houver, em
+  `api.poker.tables()`; id desconhecido ou mesa que deixou de estar aberta cai
+  em “Mesa não encontrada”. A tela desenha o estado publicado pelo servidor. Em
+  partida real, [usePokerOnline](poker/hooks/usePokerOnline.ts) chama
   `api.poker.buyIn(room.id, room.buyIn, senha?)`, abre
   `wss://<host>/ws/poker?table=<tableId>` (em dev, o realtime em `:3001`) e envia
   `poker_subscribe`. Cada `poker_state` substitui o estado da tela — a partida
   real não roda motor local. `poker_action` transporta só `{type, amount}`;
-  `poker_error` vira aviso passageiro no console da mesa (`fora_da_vez`,
-  `acao_invalida`, `sem_sessao`, `valor_invalido`, …) sem derrubar a tela. Ao
-  sair, `poker_leave` libera a vaga e `api.poker.cashOut(sessionId, stack)`
-  devolve o stack ao saldo do site (E).
+  erros de ação (`fora_da_vez`, `acao_invalida`, `valor_invalido`, …) viram aviso
+  passageiro no console sem derrubar a mesa; falhas fatais de mesa/sessão levam à
+  tela de erro com “Tentar de novo”. Ao sair, `poker_leave` libera a vaga e
+  `api.poker.cashOut(sessionId, stack)` devolve o stack ao saldo do site (E).
 - **Sem sentar automático**: depois do buy-in a mesa abre com o jogador sem
   vaga; o console mostra "Escolha uma vaga para sentar" e cada cadeira livre
   mostra "Entrar". O clique chama `sentar(index)` → `poker_sit {seat}`;
-  `?assento=N` apenas destaca a cadeira N, não senta. Sentado, clicar em outra
+  `?assento=N` apenas destaca a cadeira N enquanto o jogador está sem vaga,
+  não senta; sem o parâmetro, nenhuma vaga fica destacada. Sentado, clicar em outra
   vaga pede a troca; `assento_ocupado`, `assento_invalido` e `mao_em_andamento`
   (“Aguarde a mão terminar para trocar de vaga.”) viram aviso e não mudam a
   tela. O prazo de 10 s + reembolso vale só para quem ainda está sem vaga — uma
@@ -80,15 +90,18 @@ do treino pertencem ao [README de Mira](../aim/README.md).
   compra a entrada de novo. Sessão aberta sem vaga oferece no console “Sair da
   mesa e devolver o buy-in”.
 - Espectador (sem sessão): o socket conecta e assina a mesa sem buy-in e sem
-  `poker_sit`; a redação vem com `voce: false` e nenhuma carta fechada. A mesa
+  `poker_sit`; a redação vem com `voce: false` em todos os assentos. As cartas
+  fechadas ficam ocultas durante a mão; o board é público; no showdown só as mãos
+  ativas (quem não foldou) são reveladas, nunca as de quem foldou. A mesa
   aparece normal, mas a vaga livre e o console mostram “Entre para sentar” e
   levam a `/login?next=/sala-m7/<id>`; o hook expõe `expectador`.
 - Logado sem saldo para o buy-in: a mesa abre em modo leitura (`semSaldo`) em vez
   de virar tela de bloqueio. O console avisa “Sem fichas para sentar (faltam X)”
   e a vaga mostra “Sem saldo”; ambos abrem o depósito pelo evento global
   `m7:open-deposit`. Só `fase: 'erro'` bloqueia a mesa.
-- Falha de assento: `poker_error` com `poker_sit` pendente ou 10 s sem o assento
-  do herói no estado devolve o buy-in com
+- Falha de assento de quem ainda está sem vaga: erro de `poker_sit` que não seja
+  recusa da cadeira (`assento_ocupado`/`assento_invalido`/`mao_em_andamento`) ou
+  10 s sem o assento do herói no estado devolve o buy-in com
   `api.poker.cashOut(sessionId, buyIn)` e mostra o erro — o saldo não fica
   preso numa sessão que nunca virou vaga.
 - O servidor redige o estado por jogador: as cartas do próprio assento chegam
@@ -109,22 +122,23 @@ do treino pertencem ao [README de Mira](../aim/README.md).
 - `?demo=1` existe só em DEV e mantém o motor local de
   [usePokerRoom](poker/hooks/usePokerRoom.ts) para revisar layout: buy-in
   simulado, bots, nova mão manual e check/fold automático. É um caminho separado
-  do jogo valendo E, nunca o da partida real. Na demo, mesa grátis recebe
-  100 BB de fichas locais sem débito; cashout de treino fecha sem crédito/ledger,
-  sem converter fichas em E. Não existe moeda separada: `wallet.mc` é o saldo do
-  site (rótulo “E”) e é o mesmo que o buy-in debita e o cashout devolve.
+  do jogo valendo E, nunca o da partida real. Na demo, a mesa usa fichas locais
+  iguais ao buy-in (100 BB) sem débito; o caixa de treino fecha sem crédito nem
+  ledger e não converte fichas em E. Não existe moeda separada: `wallet.mc` é o
+  saldo do site (rótulo “E”) e é o mesmo que o buy-in debita e o cashout devolve.
   Buy-in/cashout e criação são autoridade da
   [API de Poker](../../../../api/src/modules/poker/README.md).
 - A mesa mantém pote central com o botão **ALL-IN na própria barra do pote**
   (ausente para espectador/leitor; desabilitado fora da vez), blinds no topo,
   aposta/pagar no HUD flutuante, feltro verde com ribalta dourada, avatar com
-  anel e stack em pill, dealer button dourado e verso com brasão M7. O assento
-  usa o ícone Riot do herói ou a foto enviada pelo servidor (`seat.avatar`) e cai
-  na inicial se a imagem falhar. A plaquinha DEALER fica parafusada na borda
-  inferior do rail, com o crupiê (imagem) no topo. A vaga livre mostra “Entrar”
-  (só ganha destaque com `?assento=N`) e o console de ações tem Fold/Check/
-  Raise, sem All-in. [PokerDealer](poker/components/PokerDealer.tsx) é só a
-  imagem do crupiê.
+  anel e stack em pill, dealer button dourado e verso com brasão M7. O herói usa
+  o ícone Riot do perfil (`perfil.iconId`) quando existe; os demais assentos usam
+  a URL de avatar do site que o servidor envia em `seat.avatar` — não há ícone
+  Riot de terceiros. Sem imagem http(s) carregada, o assento cai na inicial do
+  nome. A plaquinha DEALER fica parafusada na borda inferior do rail, com o
+  crupiê (imagem) no topo. A vaga livre mostra “Entrar” (só ganha destaque com
+  `?assento=N`) e o console de ações tem Fold/Check/Raise, sem All-in.
+  [PokerDealer](poker/components/PokerDealer.tsx) é só a imagem do crupiê.
 - O turno de 30 s é do **servidor**: `poker_state.turnEndsAt` (epoch ms) define
   o restante, contado com `agoraServidor()` de
   [clockSync](../../lib/clockSync.ts) depois de ler `timestamp` de
@@ -146,8 +160,8 @@ do treino pertencem ao [README de Mira](../aim/README.md).
 - Na demo, a vaga do herói que saiu (“Entrar”) usa o mesmo ícone `UserPlus` e o
   mesmo tamanho/estilo do botão de vaga livre (`h-14 w-14` / `sm:h-16 sm:w-16`);
   o assento vazio continua `UserPlus` + “Entrar”. Online, o X do próprio assento
-  abre a saída com cashout — abandonar a vaga sem devolver o caixa perderia as
-  fichas.
+  executa `poker_leave` + cashout e mantém o jogador na mesa, com o caixa
+  devolvido, para escolher outra cadeira.
 - Loja de cosméticos fica recolhida em uma seção secundária “em breve”; nenhuma
   compra é simulada e os botões permanecem desabilitados.
 
