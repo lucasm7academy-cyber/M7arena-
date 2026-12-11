@@ -20,7 +20,7 @@ import {
   type TournamentSection,
 } from "./tournament-shape.js";
 import { storeLegacyWrites, storeTimesInscritos, storeCronograma, storeBracket, jogoConfirmadoSemHorario, removerInscricao } from "./tournament-store.js";
-import { appendTiebreakers } from "./tournament-tiebreakers.js";
+import { aplicarCronogramaComDescartes, aplicarDesempatesAutomaticos } from "./tournament-auto-tiebreakers.js";
 import { atribuirCodigoSerie, normalizarBestOf, verificarSerieCampeonato } from "../../lib/serie-campeonato.js";
 import { identidadeAcessoCampeonato, acessoNoCampeonato, redigirCodigosDaSerie, resolverPermissaoSerie, podeGerenciarCampeonato, timeDoUsuarioNaSerie } from "./tournament-access.js";
 import { recalcularPdlGlobal } from "./tournament-pdl.js";
@@ -120,35 +120,8 @@ function legacyScalarsToDb(body: any) {
   };
 }
 
-/**
- * Desempate automático (ADR-046): ao finalizar jogos de um grupo, anexa jogos
- * de "DESEMPATE - {grupo}" quando há empate na fronteira de classificação.
- * Persiste via merge com chave determinística (idempotente).
- */
-async function applyAutoTiebreakers(id: string, incoming: any[]) {
-  const finalizedFases = new Set<string>();
-  for (const j of incoming || []) {
-    if (j.status === "finalizado" && j.fase) finalizedFases.add(j.fase);
-  }
-  if (!finalizedFases.size) return;
-
-  const legacy = await toLegacyTournament(id);
-  if (!legacy) return;
-
-  let next = legacy as any;
-  for (const fase of finalizedFases) {
-    next = appendTiebreakers(next, fase);
-  }
-
-  const novos = (next.cronograma || []).filter((j: any) => !j.id);
-  if (!novos.length) return;
-
-  const withKeys = novos.map((j: any) => ({
-    ...j,
-    id: `${id}-desempate-${(j.fase || "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${j.timeA}-${j.timeB}`,
-  }));
-  await storeCronograma(id, withKeys, true);
-}
+// Desempate automático (ADR-046) e persistência do cronograma: fluxo em
+// [tournament-auto-tiebreakers.ts](./tournament-auto-tiebreakers.ts).
 
 // ── GET /api/tournaments — lista em shape legado ───────────────────────────
 tournamentsRouter.get("/", async (req, res) => {
@@ -550,8 +523,7 @@ tournamentsRouter.put("/:id/cronograma", async (req, res) => {
       return res.status(403).json({ error: "Apenas o organizador ou staff pode alterar o cronograma" });
     }
 
-    await storeCronograma(id, req.body?.cronograma || [], false);
-    await applyAutoTiebreakers(id, req.body?.cronograma || []);
+    await aplicarCronogramaComDescartes(id, req.body?.cronograma || []);
     return res.json(await shapeComAcesso(req, id));
   } catch (error: any) {
     return res.status(500).json({ error: error?.message || "Erro ao atualizar cronograma" });
@@ -577,7 +549,7 @@ tournamentsRouter.put("/:id/cronograma/merge", async (req, res) => {
         return res.status(400).json({ error: "Jogo confirmado sem data/horário definidos. Proponha um horário antes de confirmar." });
       }
       await storeCronograma(id, jogos, true);
-      await applyAutoTiebreakers(id, jogos);
+      await aplicarDesempatesAutomaticos(id, jogos);
       return res.json(await shapeComAcesso(req, id));
     }
 

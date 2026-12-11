@@ -108,6 +108,7 @@ M7arenaSite/
 │   │   │       ├── README.md
 │   │   │       ├── routes.ts
 │   │   │       ├── tournament-access.ts
+│   │   │       ├── tournament-auto-tiebreakers.ts
 │   │   │       ├── tournament-pdl.ts
 │   │   │       ├── tournament-shape.ts
 │   │   │       ├── tournament-store.ts
@@ -164,6 +165,7 @@ M7arenaSite/
 │   │   ├── tournament-access.test.ts
 │   │   ├── tournament-agendamento.test.ts
 │   │   ├── tournament-bracket.test.ts
+│   │   ├── tournament-descartar-desempate.test.ts
 │   │   ├── tournament-inscricao.test.ts
 │   │   ├── tournament-pdl.test.ts
 │   │   ├── tournament-shape.test.ts
@@ -184,11 +186,13 @@ M7arenaSite/
 │   │   │   ├── 0001_snapshot.json
 │   │   │   ├── 0002_snapshot.json
 │   │   │   ├── 0003_snapshot.json
+│   │   │   ├── 0004_snapshot.json
 │   │   │   └── _journal.json
 │   │   ├── 0000_baseline.sql
 │   │   ├── 0001_medical_quentin_quire.sql
 │   │   ├── 0002_low_blazing_skull.sql
 │   │   ├── 0003_moeda_unica.sql
+│   │   ├── 0004_desconsiderar_desempates.sql
 │   │   └── README.md
 │   ├── schema/
 │   │   ├── aim.ts

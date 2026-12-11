@@ -9,7 +9,7 @@ movimentação de router. Conexão da API em `api/src/db.ts`; Realtime usa pg pr
 | [identidade](schema/identidade.ts) | Usuários, sessões, cargos, carteira e Pix privado; Conta, Perfis, Economia e autorização dos demais domínios. |
 | [games](schema/games.ts) | Contas de jogo, PUUID/handle e metadata; Perfis, Jogadores, Times e verificações. |
 | [teams](schema/teams.ts) | Times, membros, convidados e estatísticas. |
-| [tournaments](schema/tournaments.ts) | Torneios, inscrições, grupos, cronograma e brackets. |
+| [tournaments](schema/tournaments.ts) | Torneios, inscrições, grupos, cronograma, brackets e descartes de desempate automático. |
 | [matches](schema/matches.ts) | Salas, vagas, códigos, Draft e estados; Campeonato e scrim também os utilizam. |
 | [bets](schema/bets.ts) | Bilhetes individuais e legs. |
 | [economia](schema/economia.ts) | Pacotes, pagamentos, ledger e saques; os motores de reserva/liquidação continuam no servidor. |
@@ -34,8 +34,9 @@ códigos Riot reais. O [README das migrations](migrations/README.md) explica a
 Uma baseline não é backup de dados. O snapshot JSON atual descreve o schema para
 o Drizzle calcular a próxima mudança; o journal ordena baseline e incrementos.
 O histórico ativo tem snapshots e entradas de 0000, 0001 (mira/EA/sessões),
-0002 (mesas de poker) e 0003 (moeda única: EA fundida em `mc` e coluna removida),
-conforme o README de migrations.
+0002 (mesas de poker), 0003 (moeda única: EA fundida em `mc` e coluna removida) e
+0004 (descartes de desempate automático em Campeonatos), conforme o README de
+migrations.
 São metadados ativos da ferramenta, não checkpoints de desenvolvimento.
 
 Ao criar/modificar tabela, atualize o schema TypeScript e gere/revise uma migration

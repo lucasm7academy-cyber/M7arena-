@@ -29,7 +29,7 @@ Caminhos abaixo são relativos a `/api/tournaments`; a ordem é a do registro.
 | POST | `/:id/inscricoes/:teamId/aprovar` | Aprovar/rejeitar via `p_aprovar`. |
 | DELETE | `/:id/inscricoes/:teamId` | Remover inscrição e classificação correspondente. |
 | POST | `/:id/reabrir` | Reabrir: grava o status persistido `open`. |
-| PUT | `/:id/cronograma` | Substituir cronograma e aplicar desempates automáticos. |
+| PUT | `/:id/cronograma` | Substituir cronograma e aplicar desempates automáticos, respeitando os que o admin excluiu. |
 | PUT | `/:id/cronograma/merge` | Mesclar jogos; participante só negocia horário do próprio jogo. |
 | POST | `/:id/recalcular-pdl` | Recalcular PDL global a partir dos jogos finalizados. |
 | POST | `/:id/jogo/:matchId/gerar-codigo` | Atribuir código à série e iniciá-la. |
@@ -69,6 +69,7 @@ legado snake_case consumido pelo frontend; os mapeamentos não mudam com a pasta
 | [tournament-access](./tournament-access.ts) | Identidade, gestão, vínculo à série e redação de códigos; integra Times e já pertence a este módulo. |
 | [tournament-pdl](./tournament-pdl.ts) | Recálculo global de PDL, vitórias, derrotas e ranking; serviço já consolidado neste módulo. |
 | [tournament-tiebreakers](./tournament-tiebreakers.ts) | Inclusão de desempates; responsabilidade já consolidada neste módulo. |
+| [tournament-auto-tiebreakers](./tournament-auto-tiebreakers.ts) | Fluxo testável de "substituir cronograma + reaplicar desempates": chave determinística, consulta a `tournaments.dismissed_auto_matches` e merge via store. |
 | [serie-campeonato](../../lib/serie-campeonato.ts) | Códigos, best-of e verificação de resultados via integração Riot. |
 | [sala-campeonato](../../lib/sala-campeonato.ts) | Criação e recuperação da sala da série; integra Times, Streams e Draft. |
 | [db](../../db.ts), [schema](../../../../db/schema/) | Conexão e tabelas de identidade, campeonatos e times. |
@@ -93,6 +94,32 @@ terminarem, ignora fase final/chaves/desempates e não duplica um par já existe
 Quando necessário, acrescenta jogo `combinando`, com `A COMBINAR`/`--:--`, sem
 mutar o cronograma original. As formas existentes de grupos e inscritos e os
 retornos antecipados fazem parte do contrato; não normalizar dados ao mover.
+
+### Desempates descartados pelo admin
+
+A chave de cada desempate automático é determinística:
+`<tournamentId>-desempate-<fase-slug>-<timeA>-<timeB>`. Ao salvar o cronograma
+sem uma chave auto-gerada, [`storeCronograma`](./tournament-store.ts) registra a
+exclusão em `tournaments.dismissed_auto_matches` (`text[]`, default vazio).
+[`tournament-auto-tiebreakers`](./tournament-auto-tiebreakers.ts) consulta essa
+lista antes do merge e não recria a chave. Chaves manuais (`manual-*`, `match-*`,
+`chave-*`) não entram na lista, então o admin continua livre para criar um
+desempate manual com outra chave.
+
+Reativar o desempate automático exige limpar a lista em ambiente autorizado:
+
+```sql
+-- uma chave específica
+UPDATE "tournaments"
+   SET "dismissed_auto_matches" = array_remove("dismissed_auto_matches", '<match_key>')
+ WHERE "id" = '<tournament_id>';
+-- todas as chaves do campeonato
+UPDATE "tournaments" SET "dismissed_auto_matches" = '{}' WHERE "id" = '<tournament_id>';
+```
+
+O próximo `PUT /:id/cronograma` com os jogos do grupo finalizados volta a criar o
+desempate (se o empate ainda existir). A limpeza é operação de banco com backup e
+autorização; não é feita pela aplicação.
 
 Os serviços de série/sala e suas integrações continuam em `api/src/lib/`.
 Esta consolidação não muda
@@ -213,6 +240,8 @@ testes para produção; conexões auxiliares de notificação devem ser isoladas
 Os arquivos `tournament-*.test.ts`, `tiebreakers.test.ts`, `serie-campeonato.test.ts`,
 `sala-campeonato*.test.ts`, `streams.test.ts` e `team-membership.test.ts` cobrem
 serviços/consumidores relacionados; não são uma homologação HTTP de todos os handlers.
+O fluxo excluir desempate → salvar cronograma → não recriar está em
+`tournament-descartar-desempate.test.ts` (PGlite, sem HTTP).
 Selecione os testes conforme o fluxo alterado. Documentação pede conferência de
 conteúdo/links; movimentação sem mudança de lógica pede comparação e build.
 Na raiz, `git diff --check` confere o diff. No frontend, `npm.cmd run lint` e

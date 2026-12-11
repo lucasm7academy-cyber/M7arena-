@@ -56,6 +56,9 @@ export const tournaments = pgTable(
     organizacao: varchar("organizacao", { length: 255 }),
     // Ordem do sorteio (legado times_ordem_sorteio): array nativo de tags, não jsonb.
     seedOrder: text("seed_order").array(),
+    // Chaves de desempate automático (ADR-046) que o admin excluiu. O gerador
+    // não recria essas chaves; limpar a lista reativa o desempate automático.
+    dismissedAutoMatches: text("dismissed_auto_matches").array().default([]).notNull(),
     gruposSorteados: boolean("grupos_sorteados").default(false).notNull(),
     chavesSorteados: boolean("chaves_sorteados").default(false).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),

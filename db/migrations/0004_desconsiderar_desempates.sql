@@ -1,0 +1,1 @@
+ALTER TABLE "tournaments" ADD COLUMN "dismissed_auto_matches" text[] DEFAULT '{}' NOT NULL;

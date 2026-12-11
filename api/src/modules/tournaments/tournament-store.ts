@@ -24,6 +24,7 @@ import {
 import { teams } from "../../../../db/schema/teams.js";
 import { matchCodes } from "../../../../db/schema/matches.js";
 import { recalcularPdlGlobal } from "./tournament-pdl.js";
+import { ehChaveDesempateAuto } from "./tournament-tiebreakers.js";
 import { normalizarBestOf } from "../../lib/serie-campeonato.js";
 import { encerrarTransmissoesDoJogo } from "../streams/transmissoes.js";
 import { encerrarSalaCampeonato } from "../../lib/sala-campeonato.js";
@@ -93,6 +94,25 @@ export async function removerInscricao(tournamentId: string, teamId: string, d: 
   await d
     .delete(tournamentStandings)
     .where(and(eq(tournamentStandings.tournamentId, tournamentId), eq(tournamentStandings.teamId, teamId)));
+}
+
+/**
+ * Persiste as chaves de desempate automático que o admin excluiu. O gerador
+ * consulta esta lista e não recria essas chaves; duplicatas são ignoradas.
+ */
+async function registrarDescartesAuto(tournamentId: string, chaves: string[], d: any = db) {
+  const [linha] = await d
+    .select({ dismissed: tournaments.dismissedAutoMatches })
+    .from(tournaments)
+    .where(eq(tournaments.id, tournamentId))
+    .limit(1);
+  const atuais: string[] = Array.isArray(linha?.dismissed) ? linha.dismissed : [];
+  const merged = Array.from(new Set([...atuais, ...chaves]));
+  if (merged.length === atuais.length) return;
+  await d
+    .update(tournaments)
+    .set({ dismissedAutoMatches: merged, updatedAt: new Date() })
+    .where(eq(tournaments.id, tournamentId));
 }
 
 /**
@@ -181,6 +201,11 @@ export async function storeCronograma(tournamentId: string, cronograma: any[], m
       await d
         .delete(tournamentMatches)
         .where(and(eq(tournamentMatches.tournamentId, tournamentId), inArray(tournamentMatches.matchKey, safeDelete)));
+
+      // Exclusão intencional de desempate automático: registra a chave para o
+      // gerador (routes) não recriá-la no próximo PUT. Chaves manuais ficam de fora.
+      const descartes = safeDelete.filter((k: string) => ehChaveDesempateAuto(tournamentId, k));
+      if (descartes.length) await registrarDescartesAuto(tournamentId, descartes, d);
     }
   }
 

@@ -29,6 +29,13 @@
       "when": 1795238878961,
       "tag": "0003_moeda_unica",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796948948217,
+      "tag": "0004_desconsiderar_desempates",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,27 @@ export interface LegacyTournament {
   formato: string;
 }
 
+/** Preâmbulo determinístico das chaves geradas pelo desempate automático. */
+const PREFIXO_DESEMPATE = "desempate";
+
+/**
+ * Chave determinística de um desempate automático (ADR-046). É a mesma usada
+ * pelo `match_key` persistido; quem exclui o jogo pode bloquear a recriação.
+ */
+export function chaveDesempateAuto(
+  tournamentId: string,
+  jogo: { fase?: string | null; timeA?: string | null; timeB?: string | null },
+): string {
+  const fase = (jogo.fase || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return `${tournamentId}-${PREFIXO_DESEMPATE}-${fase}-${jogo.timeA ?? ""}-${jogo.timeB ?? ""}`;
+}
+
+/** Verdadeiro só para chaves auto-geradas; `manual-*`/`match-*` ficam de fora. */
+export function ehChaveDesempateAuto(tournamentId: string, chave: unknown): boolean {
+  return typeof chave === "string" && chave.startsWith(`${tournamentId}-${PREFIXO_DESEMPATE}-`);
+}
+
+
 /**
  * Anexa um jogo de "DESEMPATE - {grupo}" ao cronograma se houver empate na
  * fronteira de classificação do grupo, e devolve o campeonato (novo objeto).
