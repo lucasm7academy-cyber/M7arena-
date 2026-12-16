@@ -634,6 +634,20 @@ export default function Perfil() {
           </div>
         </CutCard>
 
+        {/* ELOS */}
+        <div ref={sentinelRef} className="space-y-8">
+          {loadingDadosPesados ? (
+            <div className="flex items-center justify-center py-16">
+              <RefreshCw className="w-6 h-6 animate-spin text-primary" />
+            </div>
+          ) : (
+            <>
+              {eloSolo && <EloBlock elo={eloSolo} label="Ranqueada Solo/Duo" />}
+              {eloFlex && <EloBlock elo={eloFlex} label="Ranqueada Flexível" />}
+            </>
+          )}
+        </div>
+
         {/* WALLET + ADVERTÊNCIAS (ADR-033) */}
         <CarteiraEStrikes
           saldoDisponivel={saldo}
@@ -815,20 +829,6 @@ export default function Perfil() {
               </div>
             </div>
           </CutCard>
-        </div>
-
-        {/* ELOS */}
-        <div ref={sentinelRef} className="space-y-8">
-          {loadingDadosPesados ? (
-            <div className="flex items-center justify-center py-16">
-              <RefreshCw className="w-6 h-6 animate-spin text-primary" />
-            </div>
-          ) : (
-            <>
-              {eloSolo && <EloBlock elo={eloSolo} label="Ranqueada Solo/Duo" />}
-              {eloFlex && <EloBlock elo={eloFlex} label="Ranqueada Flexível" />}
-            </>
-          )}
         </div>
 
         {/* REDES SOCIAIS */}
